@@ -33,3 +33,20 @@ test_that("fitimputer() on a learner still predicts the conditional mean", {
   expect_null(f$match)
   expect_lt(sd(predict(f, d[mis, c("a", "b")])), sd(d$y, na.rm = TRUE))
 })
+
+test_that("cart draws observed donors from the leaf and differs from rpart", {
+  cart <- complete(impute(d, m = 1, imputer = "cart", seed = 1))$y[mis]
+  expect_true(all(cart %in% d$y[!mis]))
+  expect_false(identical(cart, complete(impute(d, m = 1, imputer = "rpart", seed = 1))$y[mis]))
+  f <- fitimputer("cart", x = d[!mis, setdiff(names(d), "y")], y = d$y[!mis])
+  expect_true(all(f$leaf %in% as.numeric(row.names(f$fit$frame)[f$fit$frame$var == "<leaf>"])))
+})
+
+test_that("cart draws classes for categorical targets", {
+  g <- data.frame(a = rnorm(200), b = rnorm(200))
+  g$k <- factor(ifelse(g$a + rnorm(200, sd = 0.5) > 0, "hi", "lo"))
+  g$k[1:40] <- NA
+  out <- complete(impute(g, m = 1, imputer = "cart", seed = 2))$k
+  expect_false(anyNA(out))
+  expect_true(all(as.character(out) %in% c("hi", "lo")))
+})
