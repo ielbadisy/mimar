@@ -1,3 +1,10 @@
+# mimar 1.5.3
+
+* New imputer `"cart"`: one classification and regression tree (`rpart`, `minbucket = 5`, `cp = 1e-4`), as
+  `mice.impute.cart()`. A numeric target is drawn from the observed rows in the incomplete row's terminal node, a
+  categorical target from the node's class probabilities. Inside `impute()` the tree is fitted on a bootstrap of the
+  observed rows, as for `"rf"`. `"rpart"` is unchanged: the same learner with out-of-bag predictive mean matching.
+
 # mimar 1.5.2
 
 * `ipcw()`: the Kaplan-Meier estimate of the censoring distribution now puts events before censorings at tied
