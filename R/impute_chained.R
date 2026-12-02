@@ -225,7 +225,7 @@
 .compatible_imputer_method <- function(method, x) {
   imputer(method)
   task <- .target_task(x)
-  if (method %in% c("rf", "ranger", "rpart", "nbayes", "svm", "bart", "glmnet",
+  if (method %in% c("rf", "ranger", "cart", "rpart", "nbayes", "svm", "bart", "glmnet",
                     "fastgbm", "xgboost", "knn", "hotdeck", "famd", "naive",
                     "superlearner", "sl", "densemlp")) {
     return(method)
