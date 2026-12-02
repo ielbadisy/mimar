@@ -115,7 +115,7 @@ complete <- function(x, ...) UseMethod("complete")
 #' Native learners implemented in `mimar` include `"mean"`, `"median"`,
 #' `"mode"`, `"naive"`, `"norm"`, `"pmm"`, `"spmm"`, `"logreg"`, `"polyreg"`,
 #' `"knn"`, and `"hotdeck"`. Learner-backed imputers such as `"rf"`,
-#' `"ranger"`, `"xgboost"`, `"svm"`, `"bart"`, `"nbayes"`, `"rpart"`,
+#' `"ranger"`, `"xgboost"`, `"svm"`, `"bart"`, `"nbayes"`, `"cart"`, `"rpart"`,
 #' `"glmnet"`, `"fastgbm"`, `"densemlp"`, `"famd"`, and `"missknn"` are called
 #' directly through their original packages installed with `mimar`.
 #' Additional arguments supplied to `imputer()` are
