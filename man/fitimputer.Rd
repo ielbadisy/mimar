@@ -65,6 +65,11 @@ observed rows are scored with \eqn{\hat\beta}, missing rows with
 Bernoulli probabilities.
 \item \code{"polyreg"} fits one-vs-rest binomial GLMs and samples classes from
 normalized class probabilities.
+\item \code{"cart"} grows one \code{rpart} tree (\code{minbucket = 5}, \code{cp = 1e-4}) and,
+for a numeric target, draws one observed value among the rows in the
+terminal node of the incomplete row; for a categorical target it draws a
+class from the node's class probabilities (as \code{mice.impute.cart()}).
+\code{"rpart"} fits the same learner but imputes by predictive mean matching.
 \item \code{"rf"} grows a small forest (\code{num.trees = 10}) and draws one observed
 value among the rows sharing a terminal node with the incomplete row,
 pooled over trees (Doove, van Buuren and Dusseldorp, 2014).

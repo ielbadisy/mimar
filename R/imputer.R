@@ -1,21 +1,21 @@
 .imputer_catalog <- function() {
   data.frame(
     imputer = c("mean", "median", "mode", "naive", "norm", "pmm", "spmm",
-                "logreg", "polyreg", "rf", "ranger", "rpart", "nbayes",
+                "logreg", "polyreg", "rf", "ranger", "cart", "rpart", "nbayes",
                 "svm", "bart", "glmnet", "fastgbm", "xgboost", "knn", "hotdeck",
                 "famd", "superlearner", "sl", "densemlp", "missknn"),
-    implementation = c(rep("mimar", 9), rep("wrapped", 9), "mimar", "mimar", "wrapped",
+    implementation = c(rep("mimar", 9), rep("wrapped", 10), "mimar", "mimar", "wrapped",
                        "mimar", "mimar", "wrapped", "wrapped"),
-    package = c(rep(NA_character_, 9), "ranger", "ranger", "rpart", "naivebayes",
+    package = c(rep(NA_character_, 9), "ranger", "ranger", "rpart", "rpart", "naivebayes",
                 "e1071", "BART", "glmnet", "fastgbm", "xgboost", NA, NA, "missMDA",
                 NA, NA, "densemlp", "missknn"),
-    supports_numeric = rep(TRUE, 25),
-    supports_binary = rep(TRUE, 25),
-    supports_multiclass = rep(TRUE, 25),
+    supports_numeric = rep(TRUE, 26),
+    supports_binary = rep(TRUE, 26),
+    supports_multiclass = rep(TRUE, 26),
     stochastic = c(FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE,
                    TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE,
                    TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE,
-                   TRUE, TRUE),
+                   TRUE, TRUE, TRUE),
     description = c(
       "Mean imputation for numeric targets",
       "Median imputation for numeric targets",
@@ -28,7 +28,8 @@
       "One-vs-rest multinomial logistic regression draw",
       "Random forest leaf-donor draw (Doove et al. 2014, as mice rf)",
       "Random forest through ranger, out-of-bag predictive mean matching",
-      "Tree imputer through rpart",
+      "Classification and regression tree leaf-donor draw (as mice cart)",
+      "Tree imputer through rpart, out-of-bag predictive mean matching",
       "Naive Bayes imputer",
       "Support vector machine imputer",
       "BART imputer",
@@ -116,6 +117,11 @@ imputer.mimar_imputer <- function(method, ...) {
 #'     Bernoulli probabilities.
 #'   \item `"polyreg"` fits one-vs-rest binomial GLMs and samples classes from
 #'     normalized class probabilities.
+#'   \item `"cart"` grows one `rpart` tree (`minbucket = 5`, `cp = 1e-4`) and,
+#'     for a numeric target, draws one observed value among the rows in the
+#'     terminal node of the incomplete row; for a categorical target it draws a
+#'     class from the node's class probabilities (as `mice.impute.cart()`).
+#'     `"rpart"` fits the same learner but imputes by predictive mean matching.
 #'   \item `"rf"` grows a small forest (`num.trees = 10`) and draws one observed
 #'     value among the rows sharing a terminal node with the incomplete row,
 #'     pooled over trees (Doove, van Buuren and Dusseldorp, 2014).
@@ -163,7 +169,7 @@ fitimputer <- function(object, x, y, target = y, variable = "target",
   if (length(extra_args)) {
     fit_args <- utils::modifyList(fit_args, extra_args)
   }
-  tunable_methods <- c("rf", "ranger", "rpart", "nbayes", "svm", "bart",
+  tunable_methods <- c("rf", "ranger", "cart", "rpart", "nbayes", "svm", "bart",
                        "glmnet", "fastgbm", "xgboost", "famd", "superlearner", "sl",
                        "densemlp")
   if (length(fit_args) && !(object$method %in% tunable_methods)) {
@@ -183,6 +189,7 @@ fitimputer <- function(object, x, y, target = y, variable = "target",
     polyreg = .fit_polyreg_imputer(object, x, y, target, variable),
     rf = do.call(.fit_rf_imputer, c(list(object, x, y, target, variable), fit_args)),
     ranger = do.call(.fit_ranger_imputer, c(list(object, x, y, target, variable), fit_args)),
+    cart = do.call(.fit_cart_imputer, c(list(object, x, y, target, variable), fit_args)),
     rpart = do.call(.fit_rpart_imputer, c(list(object, x, y, target, variable), fit_args)),
     nbayes = do.call(.fit_naive_bayes_imputer, c(list(object, x, y, target, variable), fit_args)),
     svm = do.call(.fit_svm_imputer, c(list(object, x, y, target, variable), fit_args)),
@@ -222,6 +229,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     polyreg = .predict_polyreg_imputer(object, newdata),
     rf = .predict_rf_imputer(object, newdata),
     ranger = .predict_ranger_imputer(object, newdata),
+    cart = .predict_cart_imputer(object, newdata),
     rpart = .predict_generic_model_imputer(object, newdata),
     nbayes = .predict_generic_model_imputer(object, newdata),
     svm = .predict_generic_model_imputer(object, newdata),
@@ -1001,6 +1009,38 @@ with.mimar_imputation <- function(data, expr, ...) {
   nnew <- matrix(nnew, ncol = ncol(object$nodes))
   .donor_values(object$y, vapply(seq_len(nrow(nnew)), function(i) {
     pool <- which(object$nodes == rep(nnew[i, ], each = nrow(object$nodes)), arr.ind = TRUE)[, 1]
+    pool[sample.int(length(pool), 1)]
+  }, integer(1)))
+}
+
+# CART imputation as in mice.impute.cart(): one tree; a numeric target is drawn
+# from the observed rows in the incomplete row's terminal node, a categorical
+# target from the node's class probabilities.
+.fit_cart_imputer <- function(object, x, y, target, variable, minbucket = 5, cp = 1e-4, ...) {
+  .require_backend("rpart", object$method)
+  task <- .target_task(target)
+  if (task != "numeric" && length(unique(y)) < 2) return(.fit_constant_imputer(object, .mode_value(y), target))
+  dat <- data.frame(.mimar_y = .model_target(y), .model_predictors(x), check.names = FALSE)
+  fitted <- try(rpart::rpart(.mimar_y ~ ., data = dat, method = if (task == "numeric") "anova" else "class",
+                             control = rpart::rpart.control(minbucket = max(1, minbucket), cp = cp, ...)),
+                silent = TRUE)
+  if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
+  # node numbers as fitted values, so predict() returns the terminal node of a new row
+  if (task == "numeric") fitted$frame$yval <- as.numeric(row.names(fitted$frame))
+  structure(list(imputer = object, fit = fitted, y = y, target = target, task = task,
+                 leaf = as.numeric(row.names(fitted$frame))[fitted$where]),
+            class = c("mimar_imputer_fit", "list"))
+}
+
+.predict_cart_imputer <- function(object, newdata) {
+  nd <- .model_predictors(newdata)
+  if (object$task != "numeric") {
+    p <- stats::predict(object$fit, newdata = nd, type = "prob")
+    return(apply(p, 1, function(s) colnames(p)[sample.int(ncol(p), 1, prob = s)]))
+  }
+  node <- stats::predict(object$fit, newdata = nd)
+  .donor_values(object$y, vapply(node, function(s) {
+    pool <- which(object$leaf == s)
     pool[sample.int(length(pool), 1)]
   }, integer(1)))
 }
