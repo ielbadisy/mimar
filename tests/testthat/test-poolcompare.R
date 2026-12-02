@@ -31,7 +31,7 @@ test_that("poolcompare on Cox fits agrees with coxph and mice::pool; plot draws 
   expect_equal(unlist(pc[1, c("conf.low", "conf.high")]), log(2) * confint(cc)["lcal", ], ignore_attr = TRUE)
   mp <- summary(mice::pool(mice::as.mira(fits)), conf.int = TRUE); mp <- mp[mp$term == "lcal", ]
   expect_equal(unlist(pc[2, c("estimate", "conf.low", "conf.high")]) / log(2),
-               unlist(mp[c("estimate", "2.5 %", "97.5 %")]), ignore_attr = TRUE, tolerance = 1e-6)
+               unlist(mp[c("estimate", "conf.low", "conf.high")]), ignore_attr = TRUE, tolerance = 1e-6)
   p <- plot(pc, labels = c(CC = "Complete cases"), ref = "MI", palette = c(CC = "black", MI = "#0072B2"))
   b <- ggplot2::ggplot_build(p)
   expect_equal(levels(b$plot$data$label), c("MI", "Complete cases"))
