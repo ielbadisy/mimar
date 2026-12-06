@@ -50,6 +50,12 @@ print.mimar_imputation <- function(x, ...) {
     cat("Cells in `where`:", sum(x$where), " observed cells overimputed:",
         sum(x$where & !is.na(as.data.frame(x$data_original))), "\n")
   }
+  r <- x$diagnostics$rhat
+  if (!is.null(r) && nrow(r) && any(is.finite(r$rhat))) {
+    cat(sprintf("Convergence (last %s iterations): max R-hat %.3f, max split R-hat %s; see rhat()\n",
+                max(r$iterations), max(r$rhat, na.rm = TRUE),
+                if (any(is.finite(r$splitrhat))) sprintf("%.3f", max(r$splitrhat, na.rm = TRUE)) else "NA"))
+  }
   cat("Use complete(x) to extract completed data.\n")
   if (x$m == 1) {
     cat("\nCompleted data preview:\n")
@@ -63,6 +69,7 @@ summary.mimar_imputation <- function(object, ...) {
   out <- list(
     overview = .imputation_overview(object),
     variables = .imputation_variable_summary(object),
+    convergence = object$diagnostics$rhat,
     diagnostics = object$diagnostics
   )
   class(out) <- c("summary_mimar_imputation", "list")
@@ -75,6 +82,10 @@ print.summary_mimar_imputation <- function(x, ...) {
   print(x$overview)
   cat("\nVariables:\n")
   print(x$variables)
+  if (!is.null(x$convergence) && nrow(x$convergence)) {
+    cat("\nConvergence (R-hat of chain mean and sd):\n")
+    print(x$convergence)
+  }
   invisible(x)
 }
 

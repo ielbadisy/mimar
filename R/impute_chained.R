@@ -145,7 +145,7 @@
 }
 
 .impute_chained <- function(x, m = 5, maxit = 5, seed = NULL, plan, donors = 5, ncore = 1,
-                            verbose = FALSE, progress = FALSE) {
+                            verbose = FALSE, progress = FALSE, init = "random") {
   if (!is.numeric(maxit) || length(maxit) != 1 || maxit < 0) {
     .mimar_stop("`maxit` must be a non-negative integer.")
   }
@@ -164,13 +164,7 @@
     .mimar_stop("`donors` must be a positive integer.")
   }
   donors <- as.integer(donors)
-  init <- .impute_meanmode(x, m = 1, seed = seed)$imputations[[1]]
-  missing_vars <- names(x)[colSums(is.na(x)) > 0]
-  wh <- plan$where %||% lapply(x, is.na)
-  for (v in missing_vars) {
-    keep <- is.na(x[[v]]) & !(wh[[v]] & v %in% c(names(plan$specs), names(plan$passive)))
-    init[[v]][keep] <- x[[v]][keep]
-  }
+  init <- match.arg(init, c("random", "meanmode"))
   missing_vars <- names(x)[colSums(is.na(x)) > 0]
   variable_methods <- plan$methods
   label <- .plan_label(plan)
@@ -229,7 +223,7 @@
                           engine = "internal_fit_predict",
                           donor_count = donors,
                           ncore = ncore,
-                          trace = trace),
+                          trace = trace, rhat = rhat(trace)),
        stochastic = TRUE)
 }
 
@@ -280,7 +274,8 @@
                                 verbose = FALSE, m_total = NULL) {
   if (!is.null(seed)) set.seed(seed + mi - 1)
   wh <- plan$where %||% lapply(x, is.na)
-  completed <- .passive_update(init, plan$passive, plan$sources, wh)
+  completed <- .start_values(x, wh[names(plan$specs)], init)
+  completed <- .passive_update(completed, plan$passive, plan$sources, wh)
   trace <- list()
   if (verbose) {
     seed_note <- if (is.null(seed)) "no fixed seed" else sprintf("seed %s", seed + mi - 1)

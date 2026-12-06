@@ -49,16 +49,22 @@
 #'   mice, their observed values still train the imputation models and are
 #'   replaced in the completed data. Missing cells set to `FALSE` stay
 #'   missing, and their variable is then not used as a predictor.
+#' @param init Starting values of the cells to impute. `"random"` (default)
+#'   starts each chain from random draws of the observed values of each
+#'   variable, as mice, so chains start apart and R-hat ([rhat()]) can detect
+#'   non-convergence; `"meanmode"` starts every chain from the median (numeric)
+#'   or mode (categorical), the behaviour of mimar before 1.6.
 #' @export
 impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
                               donors = 5, ncore = 1, verbose = FALSE,
                               progress = interactive() && !verbose,
                               predictors = NULL, visit = NULL, passive = NULL, where = NULL,
-                              ...) {
+                              init = c("random", "meanmode"), ...) {
   .check_data_frame(x)
   x <- as.data.frame(x)
   if (!is.numeric(m) || length(m) != 1 || m < 1) .mimar_stop("`m` must be a positive integer.")
   m <- as.integer(m)
+  init <- match.arg(init)
   fit_args <- list(...)
   if (inherits(imputer, "mimar_imputer") && identical(imputer$method, "missknn") ||
       identical(imputer, "missknn")) {
@@ -68,7 +74,7 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
   } else {
     plan <- .chained_plan(x, imputer, fit_args, predictors, visit, passive, where)
     res <- .impute_chained(x, m = m, maxit = maxit, seed = seed, plan = plan, donors = donors,
-                           ncore = ncore, verbose = verbose, progress = progress)
+                           ncore = ncore, verbose = verbose, progress = progress, init = init)
   }
   imputations <- lapply(res$imputations, .as_dt)
   first <- imputations[[1]]
@@ -79,7 +85,7 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
               imputer_specs = plan$specs, predictors = plan$pred,
               predictor_matrix = .pred_matrix(names(x), plan$pred), visit = plan$visit,
               passive = plan$passive, where = if (!is.null(where)) as.matrix(where),
-              maxit = maxit, seed = seed,
+              maxit = maxit, seed = seed, init = init,
               donors = as.integer(donors),
               ncore = as.integer(ncore),
               variable_methods = res$variable_methods,
@@ -97,12 +103,12 @@ impute.mimar_amputation <- function(x, m = 5, imputer = "pmm", maxit = 5, seed =
                                     donors = 5, ncore = 1, verbose = FALSE,
                                     progress = interactive() && !verbose,
                                     predictors = NULL, visit = NULL, passive = NULL, where = NULL,
-                              ...) {
+                                    init = c("random", "meanmode"), ...) {
   out <- impute.data.frame(x$data, m = m, imputer = imputer, maxit = maxit,
                            seed = seed, donors = donors, ncore = ncore,
                            verbose = verbose, progress = progress,
                            predictors = predictors, visit = visit, passive = passive,
-                           where = where, ...)
+                           where = where, init = init, ...)
   out$truth <- x$data_original
   out$amputation <- x
   out$mask_added <- x$mask_added
