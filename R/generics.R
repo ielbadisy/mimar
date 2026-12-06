@@ -10,7 +10,20 @@
 #' missingness proportion reported by `describe()` is
 #' \deqn{\hat{\pi}_j = n^{-1}\sum_{i=1}^n R_{ij}.}
 #' Row summaries use \eqn{p^{-1}\sum_{j=1}^p R_{ij}}, and missingness patterns
-#' are the unique row vectors of \eqn{R}.
+#' are the unique row vectors of \eqn{R}. The pattern strings in `$pattern`
+#' therefore code 1 = missing and 0 = observed, the opposite of the response
+#' indicator (1 = observed) used in most multiple-imputation texts; set
+#' `coding = "observed"` for that convention. The print method states the
+#' coding.
+#'
+#' On a `mimar_imputation`, `describe()` describes the imputation itself rather
+#' than a completed data set: the number of imputations `m`, the iterations
+#' `maxit`, the imputer, the method used for each imputed variable, the
+#' predictor matrix (rows: imputed variables; columns: predictors; 1 = used),
+#' the other settings (seed, donors, learner hyperparameters) and the
+#' missing-data description of the original incomplete data (`$missing`, a
+#' `mimar_missing` object). It returns a `mimar_imputation_description`.
+#' Use `describe(complete(x, 1))` to describe a completed data set.
 #'
 #' @param x An object to describe.
 #' @param ... Passed to methods.

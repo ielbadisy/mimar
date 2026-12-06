@@ -3,6 +3,8 @@ print.mimar_missing <- function(x, ...) {
   cat("mimar missing-data description\n")
   cat("Rows:", x$n, " Columns:", x$p, "\n")
   cat("Complete cases:", x$complete_cases, sprintf("(%.1f%%)\n", 100 * x$complete_case_prop))
+  cat("Patterns:", nrow(x$pattern), if (identical(x$coding, "observed")) "(1 = observed, 0 = missing)\n"
+      else "(1 = missing, 0 = observed)\n")
   invisible(x)
 }
 
