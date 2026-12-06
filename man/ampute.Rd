@@ -11,7 +11,8 @@
   mechanism = c("MCAR", "MAR", "MNAR"),
   target = NULL,
   by = NULL,
-  direction = c("both", "left", "right"),
+  direction = NULL,
+  strength = 1,
   seed = NULL,
   ...
 )
@@ -33,8 +34,16 @@ to all variables.}
 \item{by}{Character vector of fully or partially observed variables used to
 drive MAR probabilities. Required for \code{mechanism = "MAR"}.}
 
-\item{direction}{For MNAR numeric targets, whether missingness is more likely
-in both tails, the left tail, or the right tail.}
+\item{direction}{Where missingness concentrates on the score: \code{"right"} (high
+scores), \code{"left"} (low scores) or \code{"both"} (both tails, through the absolute
+score). Used for MAR (score of the \code{by} variables) and for numeric MNAR
+targets. \code{NULL} (default) means \code{"right"} for MAR and \code{"both"} for MNAR, the
+behaviour of earlier versions. Factor MNAR targets ignore it, with a warning
+when it is supplied: rarer levels are always more often missing.}
+
+\item{strength}{Slope \eqn{\beta} of the logistic missingness model on the
+standardised score (see Details). \code{1} (default) is a moderate mechanism,
+larger values a stronger one, \code{0} gives MCAR. Ignored for MCAR.}
 
 \item{seed}{Optional random seed.}
 
@@ -52,10 +61,28 @@ data, and masks for original, added, and total missingness.
 For each target variable \eqn{X_j}, observed cells are removed by drawing
 \deqn{A_{ij} \sim \mathrm{Bernoulli}(p_i)}
 and setting \eqn{X_{ij}} to missing when \eqn{A_{ij}=1}. For MCAR,
-\eqn{p_i = \pi}, where \eqn{\pi} is \code{prop}. For MAR, probabilities are based
-on observed \code{by} variables through a standardized score \eqn{s_i}:
-\deqn{p_i = \mathrm{logit}^{-1}(\alpha + s_i),}
-with \eqn{\alpha} calibrated so that the average probability is \code{prop}. For
-MNAR, \eqn{s_i} is derived from the target variable itself; \code{direction}
-selects high values, low values, or both tails for numeric targets.
+\eqn{p_i = \pi}, where \eqn{\pi} is \code{prop}. For MAR and MNAR,
+probabilities follow a logistic model on a standardised score \eqn{s_i}:
+\deqn{p_i = \mathrm{logit}^{-1}(\alpha + \beta s_i),}
+where \eqn{\beta} is \code{strength} (default 1) and \eqn{\alpha} is calibrated
+so that the average probability is \code{prop}. Larger \eqn{\beta} makes
+missingness depend more strongly on the score; \eqn{\beta = 0} gives MCAR.
+
+For MAR, \eqn{s_i} is built from the \code{by} variables: each is standardised
+(factors through their integer codes, missing values set to the median), the
+row mean is taken, and \code{direction} maps it to \eqn{s_i} (\code{"right"}: the mean
+itself, so high values are more often missing; \code{"left"}: its negative;
+\code{"both"}: its absolute value). The default for MAR is \code{"right"}.
+
+For MNAR, \eqn{s_i} is derived from the target variable itself. Numeric
+targets are standardised and \code{direction} selects high values, low values, or
+both tails (default \code{"both"}). Factor targets use minus the frequency of the
+level, standardised, so rarer levels are more often missing; \code{direction} does
+not apply to them.
+
+The design resembles the logistic mechanisms of \code{mice::ampute()} (types
+\code{"RIGHT"}, \code{"LEFT"} and \code{"TAIL"} match \code{direction}), but \code{ampute()} removes
+cells variable by variable, independently given the scores, rather than
+assigning whole missing-data patterns, and calibrates the intercept instead
+of using fixed shifts.
 }

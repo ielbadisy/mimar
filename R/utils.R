@@ -124,7 +124,7 @@
   if (prop <= 0) return(rep(0, length(score)))
   if (prop >= 1) return(rep(1, length(score)))
   f <- function(alpha) mean(stats::plogis(alpha + score)) - prop
-  alpha <- stats::uniroot(f, lower = -30, upper = 30)$root
+  alpha <- stats::uniroot(f, lower = -30, upper = 30, extendInt = "yes")$root
   stats::plogis(alpha + score)
 }
 
