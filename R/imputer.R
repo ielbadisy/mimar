@@ -163,10 +163,15 @@ imputer.mimar_imputer <- function(method, ...) {
 #'   \item For numeric targets, `"ranger"`, `"rpart"`, `"svm"`, `"glmnet"`,
 #'     `"fastgbm"`, `"xgboost"`, `"densemlp"` and `"superlearner"` predict a
 #'     conditional mean. `predict()` on a `fitimputer()` fit returns that mean;
-#'     inside [impute()] the learner is fitted on a bootstrap sample and the
-#'     prediction is matched to the out-of-bag rows, whose observed value is
-#'     imputed (predictive mean matching, as in mixgb), so imputations keep the
-#'     residual spread.
+#'     inside [impute()] the learner is fitted on a bootstrap sample of the
+#'     observed rows, all observed rows and the incomplete rows are scored by
+#'     that fit, and each incomplete row receives the observed value of one of
+#'     its `donors` closest observed rows (type-2 predictive mean matching, as
+#'     in mixgb), so imputations keep the residual spread and the bootstrap
+#'     carries the parameter uncertainty. Matching only to the out-of-bag rows
+#'     (mimar 1.5.3 and earlier) was biased under strong MAR: held-out scores
+#'     are noisier than the fit at the incomplete rows, so donors with a given
+#'     score had values pulled towards the observed-data mean.
 #' }
 #'
 #' @param object A `mimar_imputer` from [imputer()], or an imputer name such as
@@ -505,11 +510,14 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
             class = c("mimar_imputer_fit", "list"))
 }
 
-.fit_rpart_imputer <- function(object, x, y, target, variable, ...) {
+# Imputation-oriented tree defaults, as cart (and mice): the prediction
+# defaults (cp = 0.01, minsplit = 20) give coarse trees that flatten relations.
+.fit_rpart_imputer <- function(object, x, y, target, variable, cp = 1e-4, minbucket = 5, ...) {
   .require_backend("rpart", object$method)
   dat <- data.frame(.mimar_y = .model_target(y), .model_predictors(x), check.names = FALSE)
   method <- if (.target_task(target) == "numeric") "anova" else "class"
-  fitted <- try(rpart::rpart(.mimar_y ~ ., data = dat, method = method, ...), silent = TRUE)
+  fitted <- try(rpart::rpart(.mimar_y ~ ., data = dat, method = method,
+                             control = rpart::rpart.control(cp = cp, minbucket = minbucket, ...)), silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
   structure(list(imputer = object, fit = fitted, target = target, task = .target_task(target)),
             class = c("mimar_imputer_fit", "list"))
@@ -608,8 +616,10 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
             class = c("mimar_imputer_fit", "list"))
 }
 
-.fit_fastgbm_imputer <- function(object, x, y, target, variable, ntrees = 200,
-                                 learning_rate = 0.1, max_depth = 5, verbose = FALSE, ...) {
+# Smoother boosting defaults than the prediction defaults: shallow trees and a
+# small learning rate attenuated less in the ch 12 pilot.
+.fit_fastgbm_imputer <- function(object, x, y, target, variable, ntrees = 100,
+                                 learning_rate = 0.05, max_depth = 2, verbose = FALSE, ...) {
   .require_backend("fastgbm", object$method)
   task <- .target_task(target)
   y_fit <- if (task == "numeric") .target_to_numeric(y) else factor(y)
@@ -623,7 +633,10 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
             class = c("mimar_imputer_fit", "list"))
 }
 
-.fit_xgboost_imputer <- function(object, x, y, target, variable, nrounds = 25, verbose = 0, ...) {
+# Booster parameters (given in `params` or by name) are merged into `params`;
+# only arguments of xgb.train() itself are passed to it.
+.fit_xgboost_imputer <- function(object, x, y, target, variable, nrounds = 100, verbose = 0,
+                                 params = list(), ...) {
   .require_backend("xgboost", object$method)
   task <- .target_task(target)
   x_mat <- .model_matrix(x)
@@ -634,11 +647,13 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     objective <- if (nlevels(yf) == 2) "binary:logistic" else "multi:softprob"
     num_class <- nlevels(yf)
   }
-  params <- c(list(objective = objective), if (!is.null(num_class) && num_class > 2) list(num_class = num_class) else list())
+  dots <- list(...); train <- names(dots) %in% names(formals(xgboost::xgb.train))
+  params <- utils::modifyList(c(list(objective = objective, eta = 0.05, max_depth = 2),
+                                if (!is.null(num_class) && num_class > 2) list(num_class = num_class)),
+                              c(params, dots[!train]))
   dtrain <- xgboost::xgb.DMatrix(data = x_mat, label = label)
-  fitted <- try(suppressWarnings(xgboost::xgb.train(params = params, data = dtrain,
-                                                    nrounds = nrounds, verbose = verbose,
-                                                    ...)), silent = TRUE)
+  fitted <- try(do.call(xgboost::xgb.train, c(list(params = params, data = dtrain, nrounds = nrounds,
+                                                   verbose = verbose), dots[train])), silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
   structure(list(imputer = object, fit = fitted, target = target, task = task,
                  levels = if (task == "numeric") NULL else levels(factor(y)),
@@ -1024,9 +1039,11 @@ with.mimar_imputation <- function(data, expr, ...) {
 
 # One imputation step as run by impute(): norm/pmm/spmm/logreg/polyreg draw
 # their parameters from the posterior, other learners are fitted on a bootstrap
-# of the observed rows. For the learners in .MATCH_METHODS and a numeric target, the out-of-bag
-# rows (scored by the bootstrap fit) are the donor pool, so imputations carry
-# residual noise instead of being conditional means (as in mixgb).
+# of the observed rows. For the learners in .MATCH_METHODS and a numeric target,
+# all observed rows are donors, scored by the bootstrap fit like the recipients
+# (type-2 matching, as mixgb). Out-of-bag donors were biased under MAR: their
+# held-out scores carry the learner's estimation error, so at a given score they
+# regress towards the donor-group mean, away from the recipients (ch 09-12 pilots).
 .fit_step <- function(learner, method, xc, y, obs, predictors, target, variable, donors) {
   if (method %in% c("norm", "pmm", "spmm", "logreg", "polyreg")) {
     return(fitimputer(learner, x = xc[obs, predictors, drop = FALSE], y = y[obs], target = target,
@@ -1039,10 +1056,8 @@ with.mimar_imputation <- function(data, expr, ...) {
   if (!method %in% .MATCH_METHODS || .target_task(target) != "numeric" || !is.null(fitted$value)) {
     return(fitted)
   }
-  pool <- setdiff(obs, boot)
-  if (length(pool) < donors) pool <- unique(boot)
-  fitted$match <- list(yhat = as.numeric(stats::predict(fitted, xc[pool, predictors, drop = FALSE])),
-                       y = .target_to_numeric(y[pool]))
+  fitted$match <- list(yhat = as.numeric(stats::predict(fitted, xc[obs, predictors, drop = FALSE])),
+                       y = .target_to_numeric(y[obs]))
   fitted$donors <- donors
   fitted
 }

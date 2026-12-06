@@ -109,10 +109,15 @@ extreme bins.
 \item For numeric targets, \code{"ranger"}, \code{"rpart"}, \code{"svm"}, \code{"glmnet"},
 \code{"fastgbm"}, \code{"xgboost"}, \code{"densemlp"} and \code{"superlearner"} predict a
 conditional mean. \code{predict()} on a \code{fitimputer()} fit returns that mean;
-inside \code{\link[=impute]{impute()}} the learner is fitted on a bootstrap sample and the
-prediction is matched to the out-of-bag rows, whose observed value is
-imputed (predictive mean matching, as in mixgb), so imputations keep the
-residual spread.
+inside \code{\link[=impute]{impute()}} the learner is fitted on a bootstrap sample of the
+observed rows, all observed rows and the incomplete rows are scored by
+that fit, and each incomplete row receives the observed value of one of
+its \code{donors} closest observed rows (type-2 predictive mean matching, as
+in mixgb), so imputations keep the residual spread and the bootstrap
+carries the parameter uncertainty. Matching only to the out-of-bag rows
+(mimar 1.5.3 and earlier) was biased under strong MAR: held-out scores
+are noisier than the fit at the incomplete rows, so donors with a given
+score had values pulled towards the observed-data mean.
 }
 }
 \examples{
