@@ -7,7 +7,8 @@
 #'   `""` leaves a variable unimputed. Incomplete variables not named get the
 #'   default (`"pmm"` for numeric, `"logreg"` for binary, `"polyreg"` for other
 #'   categorical variables). Any name returned by `imputerregistry()` can be
-#'   used. In a per-variable specification, hyperparameters in `...` reach the
+#'   used, including user-defined imputers added with [registerimputer()].
+#'   In a per-variable specification, hyperparameters in `...` reach the
 #'   learner-backed imputers only; give `imputer(name, ...)` objects in a list
 #'   for per-variable hyperparameters.
 #' @param maxit Number of chained-equation iterations.

@@ -58,7 +58,7 @@
 #' @return A basetable.
 #' @export
 imputerregistry <- function() {
-  out <- .imputer_catalog()
+  out <- .with_custom(.imputer_catalog())
   out$available <- vapply(out$package, function(pkg) {
     is.na(pkg) || requireNamespace(pkg, quietly = TRUE)
   }, logical(1))
@@ -73,6 +73,8 @@ imputerregistry <- function() {
 #' @export
 imputer.default <- function(method, spec = NULL, ...) {
   method <- as.character(method)[1]
+  custom <- .custom_spec(method, spec, ...)
+  if (!is.null(custom)) return(custom)
   catalog <- .imputer_catalog()
   if (!method %in% catalog$imputer) .mimar_stop("Unknown imputer '", method, "'.")
   row <- catalog[catalog$imputer == method, , drop = FALSE]
@@ -188,6 +190,7 @@ fitimputer <- function(object, x, y, target = y, variable = "target",
                        donors = 5, seed = NULL, ...) {
   object <- imputer(object)
   .validate_imputer_support(object, target, variable)
+  if (identical(object$implementation, "custom")) return(.fit_custom(object, x, y, target, variable, ...))
   observed <- !is.na(y)
   y <- y[observed]
   x <- x[observed, , drop = FALSE]
@@ -245,6 +248,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
 }
 
 .predict_raw <- function(object, newdata) {
+  if (identical(object$imputer$implementation, "custom")) return(.predict_custom(object, newdata))
   method <- object$imputer$method
   if (!is.null(object$value)) return(rep(object$value, nrow(newdata)))
   if (.is_donor_fit(object)) return(.donor_values(object$y, vapply(.donor_pools(object, newdata), .pick1, integer(1))))
