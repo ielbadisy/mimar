@@ -17,7 +17,8 @@
 #' training imputation are reused. A variable complete in training but
 #' missing in `newdata` gets the imputer of the training call (the default
 #' for its type under a per-variable specification) and all usable
-#' predictors. Variables left unimputed in training (`""`) stay missing.
+#' predictors. Variables left unimputed in training (`""`) stay missing;
+#' passive variables are recomputed from their formulas.
 #'
 #' Not available for `imputer = "missknn"`: missknn imputes the whole table in
 #' one shot and keeps no per-variable model, so new rows cannot be imputed
@@ -69,7 +70,10 @@ predict.mimar_imputation <- function(object, newdata, maxit = NULL, seed = NULL,
   specs <- object$imputer_specs %||% list()
   pred <- object$predictors %||% list()
   usable <- setdiff(names(train), names(tm)[tm %in% ""])
-  vars <- setdiff(vars, names(tm)[tm %in% ""])
+  passive <- object$passive %||% list()
+  sources <- lapply(passive, function(f) intersect(all.vars(f), names(train)))
+  wh <- lapply(newdata, is.na)
+  vars <- setdiff(vars, c(names(tm)[tm %in% ""], names(passive)))
   for (nm in setdiff(vars, names(specs))) {
     specs[[nm]] <- if (identical(object$imputer, "mixed") || is.null(object$imputer_spec)) {
       .as_spec(.chained_method_for(train[[nm]]))
@@ -82,7 +86,7 @@ predict.mimar_imputation <- function(object, newdata, maxit = NULL, seed = NULL,
     }
     m_nm
   }, character(1)), vars)
-  for (nm in setdiff(vars, names(pred))) pred[[nm]] <- setdiff(usable, nm)
+  for (nm in setdiff(vars, names(pred))) pred[[nm]] <- setdiff(usable, c(nm, .circular(nm, sources)))
   visit <- c(object$visit[object$visit %in% vars], setdiff(vars, object$visit))
   donors <- object$donors %||% 5L
 
@@ -95,11 +99,13 @@ predict.mimar_imputation <- function(object, newdata, maxit = NULL, seed = NULL,
     })
     completed <- newdata
     for (nm in vars) completed[[nm]] <- .fill_missing_vector(completed[[nm]], .simple_fill_value(tk[[nm]]))
+    completed <- .passive_update(completed, passive, sources, wh)
     for (iter in seq_len(max(1L, maxit))) {
       for (nm in visit) {
         mis <- is.na(newdata[[nm]])
         p <- stats::predict(fits[[nm]], completed[mis, pred[[nm]], drop = FALSE])
         completed[[nm]][mis] <- .restore_imputed_values(train[[nm]], p, n = sum(mis))
+        completed <- .passive_update(completed, passive, sources, wh, nm)
       }
     }
     .as_dt(completed)
@@ -111,10 +117,10 @@ predict.mimar_imputation <- function(object, newdata, maxit = NULL, seed = NULL,
               m = length(imputations), imputer = object$imputer,
               imputer_spec = spec, imputer_specs = specs[vars], predictors = pred[vars],
               predictor_matrix = .pred_matrix(names(newdata), pred[vars]),
-              visit = visit, maxit = maxit, seed = seed,
+              visit = visit, passive = passive, maxit = maxit, seed = seed,
               donors = as.integer(donors), ncore = 1L,
               variable_methods = replace(stats::setNames(rep("none", ncol(newdata)), names(newdata)),
-                                         vars, methods),
+                                         c(vars, names(passive)), c(methods, tm[names(passive)])),
               imputed_cells = .imputed_cells_summary(newdata, imputations[[1]]),
               diagnostics = list(strategy = "predict_from_training",
                                  imputer = object$imputer,

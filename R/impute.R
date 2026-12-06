@@ -35,11 +35,19 @@
 #'   variables in column order; `"monotone"` visits them by increasing number
 #'   of missing values. As in mice, an imputed variable left out of `visit`
 #'   keeps its starting values.
+#' @param passive Passive imputation: a named list of one-sided formulas
+#'   defining a variable as a function of others, e.g.
+#'   `list(bmi = ~ I(wt / (ht / 100)^2))` (as `"~I(...)"` methods in mice).
+#'   The missing cells of a passive variable are computed at the start of each
+#'   chain and recomputed each time one of the variables in its formula is
+#'   updated; it has no imputation model. To avoid circularity, a passive
+#'   variable is removed from the predictors of the variables it is computed
+#'   from (`bmi` does not predict `wt` or `ht`) but predicts the others.
 #' @export
 impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
                               donors = 5, ncore = 1, verbose = FALSE,
                               progress = interactive() && !verbose,
-                              predictors = NULL, visit = NULL, ...) {
+                              predictors = NULL, visit = NULL, passive = NULL, ...) {
   .check_data_frame(x)
   x <- as.data.frame(x)
   if (!is.numeric(m) || length(m) != 1 || m < 1) .mimar_stop("`m` must be a positive integer.")
@@ -51,7 +59,7 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
     plan <- list(spec = spec, specs = stats::setNames(rep(list(spec), ncol(x)), names(x)))
     res <- .impute_missknn(x, m = m, seed = seed, donors = donors, imputer_spec = spec, verbose = verbose)
   } else {
-    plan <- .chained_plan(x, imputer, fit_args, predictors, visit)
+    plan <- .chained_plan(x, imputer, fit_args, predictors, visit, passive)
     res <- .impute_chained(x, m = m, maxit = maxit, seed = seed, plan = plan, donors = donors,
                            ncore = ncore, verbose = verbose, progress = progress)
   }
@@ -63,6 +71,7 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
               imputer_spec = plan$spec %||% if (length(plan$specs)) plan$specs[[1]],
               imputer_specs = plan$specs, predictors = plan$pred,
               predictor_matrix = .pred_matrix(names(x), plan$pred), visit = plan$visit,
+              passive = plan$passive,
               maxit = maxit, seed = seed,
               donors = as.integer(donors),
               ncore = as.integer(ncore),
@@ -80,11 +89,11 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
 impute.mimar_amputation <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
                                     donors = 5, ncore = 1, verbose = FALSE,
                                     progress = interactive() && !verbose,
-                                    predictors = NULL, visit = NULL, ...) {
+                                    predictors = NULL, visit = NULL, passive = NULL, ...) {
   out <- impute.data.frame(x$data, m = m, imputer = imputer, maxit = maxit,
                            seed = seed, donors = donors, ncore = ncore,
                            verbose = verbose, progress = progress,
-                           predictors = predictors, visit = visit, ...)
+                           predictors = predictors, visit = visit, passive = passive, ...)
   out$truth <- x$data_original
   out$amputation <- x
   out$mask_added <- x$mask_added

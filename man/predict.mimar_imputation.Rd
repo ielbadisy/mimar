@@ -42,7 +42,8 @@ The per-variable imputers, predictor sets and visit sequence of the
 training imputation are reused. A variable complete in training but
 missing in \code{newdata} gets the imputer of the training call (the default
 for its type under a per-variable specification) and all usable
-predictors. Variables left unimputed in training (\code{""}) stay missing.
+predictors. Variables left unimputed in training (\code{""}) stay missing;
+passive variables are recomputed from their formulas.
 
 Not available for \code{imputer = "missknn"}: missknn imputes the whole table in
 one shot and keeps no per-variable model, so new rows cannot be imputed
