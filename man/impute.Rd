@@ -31,6 +31,7 @@ impute(
   predictors = NULL,
   visit = NULL,
   passive = NULL,
+  where = NULL,
   ...
 )
 
@@ -47,6 +48,7 @@ impute(
   predictors = NULL,
   visit = NULL,
   passive = NULL,
+  where = NULL,
   ...
 )
 }
@@ -109,6 +111,13 @@ chain and recomputed each time one of the variables in its formula is
 updated; it has no imputation model. To avoid circularity, a passive
 variable is removed from the predictors of the variables it is computed
 from (\code{bmi} does not predict \code{wt} or \code{ht}) but predicts the others.}
+
+\item{where}{Logical matrix (or data frame) with the dimensions of \code{x},
+\code{TRUE} for the cells to impute, as in \code{mice::mice()}. The default,
+\code{NULL}, is \code{is.na(x)}. Observed cells set to \code{TRUE} are overimputed: as in
+mice, their observed values still train the imputation models and are
+replaced in the completed data. Missing cells set to \code{FALSE} stay
+missing, and their variable is then not used as a predictor.}
 }
 \value{
 A \code{mimar_imputation} object.
@@ -144,6 +153,7 @@ variable (as \code{predictorMatrix}), and \code{visit} sets the order of the upd
 within an iteration (default: incomplete variables in column order).
 \code{passive} defines variables as functions of others, recomputed in the
 chain (passive imputation).
+\code{where} selects the cells to impute, so observed cells can be overimputed.
 Use \code{imputerregistry()} to inspect target-type compatibility.
 Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than
