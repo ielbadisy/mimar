@@ -580,7 +580,9 @@ plot.mimar_evaluation <- function(x, metric = c("nrmse", "rmse"), compare = NULL
 #'
 #' `plot()` on any pooled result (from [pool()], [poollm()], [poolglm()], [poolcoxph()],
 #' [poolclogit()], [poolsurvreg()], [poolpanglm()]) draws the pooled estimates with their confidence
-#' intervals, one row per term in model order.
+#' intervals, one row per term in model order. Rows pooled by the robust rule (no variance) have no
+#' confidence interval: they are drawn as the median with the interquartile range of the \eqn{m}
+#' estimates (`q25` to `q75`).
 #'
 #' @param x A `mimar_pool` object.
 #' @param exponentiate If `TRUE`, estimates and limits are exponentiated and drawn on a log axis with a
@@ -602,6 +604,9 @@ plot.mimar_pool <- function(x, exponentiate = inherits(x, "mimar_pool_coxlike"),
   if (!intercept) d <- d[d$label != "(Intercept)", , drop = FALSE]
   d$label <- factor(.lab(d$label, labels), levels = rev(unique(.lab(d$label, labels))))
   f <- if (exponentiate) exp else identity
+  if (is.null(d$conf.low)) d$conf.low <- d$conf.high <- NA_real_
+  rob <- is.na(d$conf.low) & !is.null(d$q25)
+  d$conf.low[rob] <- d$q25[rob]; d$conf.high[rob] <- d$q75[rob]
   d[c("estimate", "conf.low", "conf.high")] <- lapply(d[c("estimate", "conf.low", "conf.high")], f)
   xlab <- xlab %||% if (!exponentiate) "Pooled estimate" else if (inherits(x, "mimar_pool_coxph"))
     "Hazard ratio" else if (inherits(x, "mimar_pool_clogit")) "Odds ratio" else "exp(pooled estimate)"

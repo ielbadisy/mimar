@@ -329,7 +329,7 @@ test_that("pool estimates and metrics", {
   expected <- matrix(exp(-exp(zmed)), 2, 2)
   expect_equal(psurv2$type, "survival_matrix")
   expect_equal(psurv2$estimate, expected)
-  expect_true(all(psurv2$pooled$conf.low <= psurv2$pooled$conf.high))
+  expect_true(all(psurv2$pooled$min <= psurv2$pooled$max & psurv2$pooled$q25 <= psurv2$pooled$q75))
   expect_true(all(psurv2$estimate > 0 & psurv2$estimate < 1))
 
   res <- data.frame(term = rep(c("a", "b"), each = 3), estimate = 1:6 / 10,
@@ -422,7 +422,7 @@ test_that("pool named scales pool on the transformed scale", {
   expect_lt(s$conf.low, s$conf.high)
   sfun <- pool(c(0.80, 0.82, 0.78), transform = function(p) log(-log(p)),
                inverse = function(z) exp(-exp(z)))$pooled
-  expect_lte(sfun$conf.low, sfun$conf.high)
+  expect_lte(sfun$min, sfun$max)
   expect_lte(sfun$q25, sfun$q75)
 
   expect_equal(pool(c(0.3, 0.5), std.error = c(.1, .1), transform = "fisherz")$pooled$estimate,

@@ -140,16 +140,15 @@
     term = name,
     estimate = inverse(qs[[2]]),
     std.error = NA_real_,
-    conf.low = range$low,
-    conf.high = range$high,
     m = m,
     mean = inverse(mean(z, na.rm = TRUE)),
     median = inverse(qs[[2]]),
     q25 = quart$low,
     q75 = quart$high,
-    iqr = qs[[3]] - qs[[1]],
+    iqr = quart$high - quart$low,
     min = range$low,
     max = range$high,
+    range = range$high - range$low,
     rule = "robust",
     row.names = NULL
   )
@@ -254,12 +253,14 @@ list(pooled = diag_pooled, estimate = qbar, variance = total,
     q75_z <- pooled$q75
     pooled$q25 <- as.numeric(.surv_inv_cloglog(q75_z))
     pooled$q75 <- as.numeric(.surv_inv_cloglog(q25_z))
+    if ("iqr" %in% names(pooled)) pooled$iqr <- pooled$q75 - pooled$q25
   }
   if ("min" %in% names(pooled) && "max" %in% names(pooled)) {
     min_z <- pooled$min
     max_z <- pooled$max
     pooled$min <- as.numeric(.surv_inv_cloglog(max_z))
     pooled$max <- as.numeric(.surv_inv_cloglog(min_z))
+    if ("range" %in% names(pooled)) pooled$range <- pooled$max - pooled$min
   }
   if (!is.null(dim(z_estimate))) {
     dim(estimate) <- dim(z_estimate)
@@ -368,8 +369,11 @@ poolsurvmat <- function(x, variance = NULL, std.error = NULL, rule = NULL,
 #'   matrices. When supplied, vector pooling uses Rubin's multivariate matrix
 #'   form and returns the pooled covariance matrix.
 #' @param rule Pooling rule. `"rubin"` applies Rubin's rules and requires
-#'   `variance`, `std.error`, or `covariance`. `"robust"` reports median, IQR,
-#'   and range across imputations. `"mean"` reports the mean and the
+#'   `variance`, `std.error`, or `covariance`. `"robust"` reports the median
+#'   (`estimate`), quartiles (`q25`, `q75`), interquartile range (`iqr`),
+#'   extremes (`min`, `max`) and range (`range`) across imputations; it has no
+#'   `std.error`, `conf.low` or `conf.high`, since these describe the spread of
+#'   the \eqn{m} estimates, not a confidence interval. `"mean"` reports the mean and the
 #'   between-imputation standard error \eqn{\sqrt{B/m}}, with a normal-theory
 #'   interval at `conf.level`. It ignores within-imputation variance, so it
 #'   describes Monte Carlo spread across imputations rather than total

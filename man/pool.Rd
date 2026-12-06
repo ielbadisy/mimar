@@ -83,8 +83,11 @@ matrices. When supplied, vector pooling uses Rubin's multivariate matrix
 form and returns the pooled covariance matrix.}
 
 \item{rule}{Pooling rule. \code{"rubin"} applies Rubin's rules and requires
-\code{variance}, \code{std.error}, or \code{covariance}. \code{"robust"} reports median, IQR,
-and range across imputations. \code{"mean"} reports the mean and the
+\code{variance}, \code{std.error}, or \code{covariance}. \code{"robust"} reports the median
+(\code{estimate}), quartiles (\code{q25}, \code{q75}), interquartile range (\code{iqr}),
+extremes (\code{min}, \code{max}) and range (\code{range}) across imputations; it has no
+\code{std.error}, \code{conf.low} or \code{conf.high}, since these describe the spread of
+the \eqn{m} estimates, not a confidence interval. \code{"mean"} reports the mean and the
 between-imputation standard error \eqn{\sqrt{B/m}}, with a normal-theory
 interval at \code{conf.level}. It ignores within-imputation variance, so it
 describes Monte Carlo spread across imputations rather than total
@@ -146,11 +149,29 @@ scalar estimands such as survival probabilities at several times and
 covariate profiles. For survival-probability matrices, \code{poolsurvmat()}
 applies the complementary log-log transform and back-transform automatically.
 
+Degrees of freedom. Without \code{dfcom}, \code{pool()} uses the Rubin (1987)
+degrees of freedom \eqn{\nu} above, which assume a large complete-data
+sample and can be far larger than the sample allows (with few rows they may
+exceed \eqn{n}). Supply \code{dfcom}, the complete-data degrees of freedom
+(for example \eqn{n - p} for a regression coefficient), to use the
+Barnard-Rubin (1999) degrees of freedom, which never exceed \code{dfcom}. The
+model-pooling helpers \code{\link[=poollm]{poollm()}}, \code{\link[=poolglm]{poolglm()}} and \code{\link[=poolsurvreg]{poolsurvreg()}} take
+\code{dfcom} from \code{df.residual()} of the first fit and so use Barnard-Rubin;
+\code{\link[=poolcoxph]{poolcoxph()}} and \code{\link[=poolclogit]{poolclogit()}} use the number of events minus the number
+of coefficients, and \code{\link[=poolpanglm]{poolpanglm()}} the number of clusters minus one (see
+its help). Pooling a derived quantity with
+\code{pool()} therefore gives wider intervals than the helpers only when \code{dfcom}
+is passed.
+
 Some metrics do not have reliable complete-data variance estimates or do not
-satisfy approximate normality. Following Marshall et al. (2009), \code{pool()}
-reports robust summaries by default when no variance is supplied: median,
-interquartile range, and range across imputations. Use \code{rule = "mean"} to
-request a mean and between-imputation standard error for such metrics.
+satisfy approximate normality. Following Marshall et al. (2009), who report
+such quantities as medians with interquartile ranges and ranges rather than
+as intervals, \code{pool()} reports robust summaries by default when no variance
+is supplied: the median (\code{estimate}), the quartiles \code{q25} and \code{q75} with
+their difference \code{iqr}, and \code{min}, \code{max} and \code{range} across imputations.
+These describe between-imputation spread only, so the robust rule returns no
+\code{conf.low} or \code{conf.high}. Use \code{rule = "mean"} to request a mean and
+between-imputation standard error for such metrics.
 
 Under Rubin pooling the \verb{$pooled} table also reports, per quantity, the
 relative increase in variance \eqn{r = (1 + m^{-1})B/\bar U}, the
