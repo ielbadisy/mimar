@@ -38,6 +38,7 @@ Suggests:
     pkgload,
     survival,
     panglm (>= 1.1.4),
-    mice
+    mice,
+    missForest
 Config/testthat/edition: 3
 VignetteBuilder: knitr
