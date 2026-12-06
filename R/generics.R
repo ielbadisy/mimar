@@ -179,14 +179,20 @@ imputer <- function(method, ...) UseMethod("imputer")
 #' \deqn{e_{ij} = \tilde X_{ij} - X_{ij},}
 #' and the normalized root mean squared error over the scored cells
 #' \eqn{\mathcal M_j},
-#' \deqn{\mathrm{NRMSE}_j = \{|\mathcal M_j|^{-1}\sum_{i \in \mathcal M_j}
-#'   e_{ij}^2 / \widehat{\mathrm{Var}}(X_j)\}^{1/2},}
-#' while categorical targets are summarized with the proportion of falsely
+#' \deqn{\mathrm{NRMSE}_j = \left\{\frac{|\mathcal M_j|^{-1}\sum_{i \in \mathcal M_j}
+#'   e_{ij}^2}{\widehat{\mathrm{Var}}(X_{ij} : i \in \mathcal M_j)}\right\}^{1/2},}
+#' where the variance is the sample variance of the true values in the scored
+#' cells, as in Stekhoven and Buhlmann (2012, p. 113) and `missForest::nrmse()`
+#' applied to one variable. `nrmse = "column"` divides instead by the variance of
+#' the whole true column (all rows), the definition of earlier mimar versions.
+#' Categorical targets are summarized with the proportion of falsely
 #' classified cells (`pfc`), agreement and balanced accuracy across classes.
 #' When no truth is available, `assess()` reports diagnostics that can be
 #' computed from the imputed data alone. Distribution, variability, and
-#' recovery summaries are computed across all completed data sets;
-#' per-imputation recovery metrics are kept in `recovery_by_imputation`.
+#' recovery summaries are computed across all completed data sets. Recovery
+#' metrics are computed in each completed data set separately (kept in
+#' `recovery_by_imputation`) and `recovery` reports their mean over the
+#' \eqn{m} imputations; they are not computed on an averaged imputation.
 #'
 #' Truth is taken from the amputation stored in the imputation object, or from
 #' the `truth` argument of the methods: either a `mimar_amputation` object (its
@@ -201,9 +207,12 @@ imputer <- function(method, ...) UseMethod("imputer")
 #'   completed data frames (for example class `mimar_mi`), or one completed
 #'   data frame.
 #' @param ... Passed to methods: `truth` (a `mimar_amputation` object or the
-#'   complete data) and, for lists and data frames, `data` (the incomplete
-#'   data that was imputed).
+#'   complete data), `nrmse` (`"scored"`, the default, or `"column"`: the
+#'   variance that scales the NRMSE, see Details) and, for lists and data
+#'   frames, `data` (the incomplete data that was imputed).
 #' @return A `mimar_evaluation` object.
+#' @references Stekhoven DJ, Buhlmann P. MissForest: non-parametric missing
+#'   value imputation for mixed-type data. Bioinformatics. 2012;28(1):112-118.
 #' @examples
 #' amp <- ampute(airquality[c("Ozone", "Wind", "Temp")], prop = 0.2, seed = 1)
 #' assess(impute(amp, m = 2, seed = 1))

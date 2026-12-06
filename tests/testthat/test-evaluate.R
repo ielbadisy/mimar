@@ -46,3 +46,26 @@ test_that("evaluate accepts a list of completed data frames (missknn MI output)"
   expect_setequal(e4$variable, c("a", "b", "g"))
 })
 
+
+test_that("assess nrmse matches missForest::nrmse on the scored cells", {
+  e0 <- eval_data()
+  imp <- impute(e0$amp, m = 3, imputer = "pmm", seed = 2)
+  e <- assess(imp)
+  r <- as.data.frame(e$recovery_by_imputation)
+  mis <- as.data.frame(e0$amp$mask_added)
+  hand <- function(k, v) {
+    i <- mis[[v]]; err <- complete(imp, k)[[v]][i] - e0$dat[[v]][i]
+    c(scored = sqrt(mean(err^2) / var(e0$dat[[v]][i])), column = sqrt(mean(err^2)) / sd(e0$dat[[v]]))
+  }
+  for (k in 1:3) for (v in c("a", "b"))
+    expect_equal(r$nrmse[r$imputation == k & r$variable == v], hand(k, v)[["scored"]])
+  # recovery is the mean over imputations
+  rec <- as.data.frame(e$recovery)
+  expect_equal(rec$nrmse[rec$variable == "a"], mean(r$nrmse[r$variable == "a"]))
+  old <- as.data.frame(assess(imp, nrmse = "column")$recovery_by_imputation)
+  expect_equal(old$nrmse[old$imputation == 1 & old$variable == "b"], hand(1, "b")[["column"]])
+  skip_if_not_installed("missForest")
+  xmis <- as.data.frame(e0$amp$data)["a"]
+  expect_equal(r$nrmse[r$imputation == 1 & r$variable == "a"],
+               missForest::nrmse(as.data.frame(complete(imp, 1))["a"], xmis, e0$dat["a"]))
+})

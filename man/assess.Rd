@@ -12,8 +12,9 @@ completed data frames (for example class \code{mimar_mi}), or one completed
 data frame.}
 
 \item{...}{Passed to methods: \code{truth} (a \code{mimar_amputation} object or the
-complete data) and, for lists and data frames, \code{data} (the incomplete
-data that was imputed).}
+complete data), \code{nrmse} (\code{"scored"}, the default, or \code{"column"}: the
+variance that scales the NRMSE, see Details) and, for lists and data
+frames, \code{data} (the incomplete data that was imputed).}
 }
 \value{
 A \code{mimar_evaluation} object.
@@ -24,14 +25,20 @@ object is available. Numeric targets are summarized with errors such as
 \deqn{e_{ij} = \tilde X_{ij} - X_{ij},}
 and the normalized root mean squared error over the scored cells
 \eqn{\mathcal M_j},
-\deqn{\mathrm{NRMSE}_j = \{|\mathcal M_j|^{-1}\sum_{i \in \mathcal M_j}
-  e_{ij}^2 / \widehat{\mathrm{Var}}(X_j)\}^{1/2},}
-while categorical targets are summarized with the proportion of falsely
+\deqn{\mathrm{NRMSE}_j = \left\{\frac{|\mathcal M_j|^{-1}\sum_{i \in \mathcal M_j}
+  e_{ij}^2}{\widehat{\mathrm{Var}}(X_{ij} : i \in \mathcal M_j)}\right\}^{1/2},}
+where the variance is the sample variance of the true values in the scored
+cells, as in Stekhoven and Buhlmann (2012, p. 113) and \code{missForest::nrmse()}
+applied to one variable. \code{nrmse = "column"} divides instead by the variance of
+the whole true column (all rows), the definition of earlier mimar versions.
+Categorical targets are summarized with the proportion of falsely
 classified cells (\code{pfc}), agreement and balanced accuracy across classes.
 When no truth is available, \code{assess()} reports diagnostics that can be
 computed from the imputed data alone. Distribution, variability, and
-recovery summaries are computed across all completed data sets;
-per-imputation recovery metrics are kept in \code{recovery_by_imputation}.
+recovery summaries are computed across all completed data sets. Recovery
+metrics are computed in each completed data set separately (kept in
+\code{recovery_by_imputation}) and \code{recovery} reports their mean over the
+\eqn{m} imputations; they are not computed on an averaged imputation.
 }
 \details{
 Truth is taken from the amputation stored in the imputation object, or from
@@ -46,4 +53,8 @@ object, whose amputed data is then used.
 \examples{
 amp <- ampute(airquality[c("Ozone", "Wind", "Temp")], prop = 0.2, seed = 1)
 assess(impute(amp, m = 2, seed = 1))
+}
+\references{
+Stekhoven DJ, Buhlmann P. MissForest: non-parametric missing
+value imputation for mixed-type data. Bioinformatics. 2012;28(1):112-118.
 }
