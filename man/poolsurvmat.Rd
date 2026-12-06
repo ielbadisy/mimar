@@ -8,6 +8,7 @@ poolsurvmat(
   x,
   variance = NULL,
   std.error = NULL,
+  scale = c("survival", "cloglog"),
   rule = NULL,
   conf.level = 0.95,
   clip = 1e-12,
@@ -20,11 +21,15 @@ poolsurvmat(
 probabilities. All elements must have the same dimensions.}
 
 \item{variance}{Optional list of within-imputation variances with the same
-dimensions as \code{x}. When supplied, the variance is pooled on the
-transformed scale.}
+dimensions as \code{x}, on the scale given by \code{scale}. They are pooled on
+the cloglog scale.}
 
 \item{std.error}{Optional list of within-imputation standard errors with the
 same dimensions as \code{x}. Ignored when \code{variance} is supplied.}
+
+\item{scale}{Scale of \code{variance} and \code{std.error}: \code{"survival"} (default, the
+survival-probability scale of \code{summary.survfit()}), converted to the
+cloglog scale by the delta method, or \code{"cloglog"} (used as given).}
 
 \item{rule}{Pooling rule. Defaults to Rubin pooling when within-imputation
 variance is supplied and to the robust median/IQR/range summary otherwise.}
@@ -73,6 +78,25 @@ decreasing, the lower survival bound comes from the upper transformed bound.
 
 Probabilities are clipped to \code{[clip, 1 - clip]} before transformation to
 avoid \code{log(0)} at the boundaries.
+
+Within-imputation uncertainty is needed on the cloglog scale. By default
+(\code{scale = "survival"}) \code{variance} and \code{std.error} are taken to be on the
+survival-probability scale, as returned by \code{summary(survfit(...), times = ...)$std.err}, and are converted with the delta method:
+\deqn{U_{ijk} = \frac{\widehat{\mathrm{Var}}(S_{ijk})}{\{S_{ijk}\log
+S_{ijk}\}^2}, \qquad \mathrm{SE}(Z_{ijk}) = \frac{\mathrm{SE}(S_{ijk})}{
+S_{ijk}\, H_{ijk}},}
+with \eqn{H_{ijk} = -\log S_{ijk}} the cumulative hazard. Use
+\code{scale = "cloglog"} when they are already on the cloglog scale; they are
+then used as given. A typical recipe, with \code{fits} one \code{coxph()} or
+\code{survfit()} fit per completed data set:
+\preformatted{
+sf <- lapply(fits, function(f) summary(survfit(f, newdata = profiles),
+                                      times = times))
+poolsurvmat(lapply(sf, `[[`, "surv"), std.error = lapply(sf, `[[`, "std.err"))
+}
+The \code{std.err} component of a \code{survfit} object itself (not of its summary)
+is the standard error of the cumulative hazard \eqn{H}; divide it by \eqn{H}
+and pass \code{scale = "cloglog"}.
 }
 \examples{
 surv <- list(
