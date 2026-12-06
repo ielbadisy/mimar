@@ -30,6 +30,7 @@ impute(
   progress = interactive() && !verbose,
   predictors = NULL,
   visit = NULL,
+  passive = NULL,
   ...
 )
 
@@ -45,6 +46,7 @@ impute(
   progress = interactive() && !verbose,
   predictors = NULL,
   visit = NULL,
+  passive = NULL,
   ...
 )
 }
@@ -98,6 +100,15 @@ allowed). The default, \code{NULL} (or \code{"roman"}), visits the incomplete
 variables in column order; \code{"monotone"} visits them by increasing number
 of missing values. As in mice, an imputed variable left out of \code{visit}
 keeps its starting values.}
+
+\item{passive}{Passive imputation: a named list of one-sided formulas
+defining a variable as a function of others, e.g.
+\code{list(bmi = ~ I(wt / (ht / 100)^2))} (as \code{"~I(...)"} methods in mice).
+The missing cells of a passive variable are computed at the start of each
+chain and recomputed each time one of the variables in its formula is
+updated; it has no imputation model. To avoid circularity, a passive
+variable is removed from the predictors of the variables it is computed
+from (\code{bmi} does not predict \code{wt} or \code{ht}) but predicts the others.}
 }
 \value{
 A \code{mimar_imputation} object.
@@ -131,6 +142,8 @@ named vector or list sets one imputer per variable (as \code{method} in
 \code{mice::mice()}), \code{predictors} restricts the imputation model of each
 variable (as \code{predictorMatrix}), and \code{visit} sets the order of the updates
 within an iteration (default: incomplete variables in column order).
+\code{passive} defines variables as functions of others, recomputed in the
+chain (passive imputation).
 Use \code{imputerregistry()} to inspect target-type compatibility.
 Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than
