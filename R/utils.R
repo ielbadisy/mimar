@@ -85,11 +85,11 @@
   x
 }
 
-.missing_pattern <- function(x) {
+.missing_pattern <- function(x, coding = "missing") {
   if (!nrow(x)) {
     return(.as_dt(data.frame(pattern = character(), n = integer(), proportion = numeric())))
   }
-  pat <- apply(is.na(x), 1, function(z) paste(ifelse(z, "1", "0"), collapse = ""))
+  pat <- apply(is.na(x), 1, function(z) paste(ifelse(z == (coding == "missing"), "1", "0"), collapse = ""))
   tab <- sort(table(pat), decreasing = TRUE)
   .as_dt(data.frame(pattern = names(tab), n = as.integer(tab), proportion = as.numeric(tab) / nrow(x), row.names = NULL))
 }
