@@ -150,6 +150,8 @@
     .mimar_stop("`maxit` must be a non-negative integer.")
   }
   maxit <- as.integer(maxit)
+  # spmm is one sweep by definition: further iterations would repeat it
+  if (length(plan$specs) && all(plan$methods[names(plan$specs)] == "spmm")) maxit <- min(maxit, 1L)
   if (!is.logical(verbose) || length(verbose) != 1 || is.na(verbose)) {
     .mimar_stop("`verbose` must be `TRUE` or `FALSE`.")
   }
@@ -224,7 +226,7 @@
                           donor_count = donors,
                           ncore = ncore,
                           trace = trace, rhat = rhat(trace)),
-       stochastic = TRUE)
+       stochastic = !all(plan$methods[names(plan$specs)] %in% .CONSTANT), maxit = maxit)
 }
 
 .plan_label <- function(plan) {
@@ -287,7 +289,8 @@
       obs <- !is.na(x[[nm]])
       mis <- wh[[nm]]
       method_nm <- plan$methods[[nm]]
-      if (any(obs) && !(identical(method_nm, "spmm") && iter > 1)) {
+      if (identical(method_nm, "spmm") && iter > 1) next
+      if (any(obs)) {
         completed[[nm]][mis] <- .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs),
                                              plan$pred[[nm]], nm, donors, completed[mis, , drop = FALSE])
         completed <- .passive_update(completed, plan$passive, plan$sources, wh, nm)
@@ -313,7 +316,15 @@
   .restore_imputed_values(y, pred, n = nrow(newdata))
 }
 
+# Constant imputers use all observed values (no bootstrap), so they are
+# deterministic and identical across imputations, as in mice.
+.CONSTANT <- c("mean", "median", "mode", "naive")
+
 .step_fit <- function(spec, method, xc, y, obs, predictors, nm, donors) {
+  if (method %in% .CONSTANT) {
+    return(fitimputer(.clone_imputer_spec(spec, method), xc[obs, predictors, drop = FALSE], y[obs],
+                      target = y, variable = nm, donors = donors))
+  }
   .fit_step(.clone_imputer_spec(spec, method), method, xc, y, obs, predictors, y, nm, donors)
 }
 

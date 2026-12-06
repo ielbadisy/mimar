@@ -49,7 +49,7 @@ test_that("naive imputation works", {
   expect_length(complete(i3, "all"), 3)
   expect_equal(nrow(complete(i3, "long")), nrow(dat) * 3)
   expect_false(anyNA(i1$imputations[[1]]))
-  expect_true(i1$stochastic)
+  expect_false(i1$stochastic)
   expect_error(impute(dat, imputer = "not_real"), "Unknown imputer")
   expect_error(impute(dat, imputer = "meanmode"), "Unknown imputer")
 })

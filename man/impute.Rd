@@ -165,6 +165,29 @@ chain (passive imputation).
 Each chain starts from random draws of the observed values (\code{init}), and
 \code{\link[=rhat]{rhat()}} measures convergence on the stored trace.
 Use \code{imputerregistry()} to inspect target-type compatibility.
+
+Type compatibility replaces a requested imputer that does not fit the
+variable type: \code{"mean"}, \code{"median"}, \code{"norm"}, \code{"pmm"} and \code{"spmm"} on a
+factor, character or logical variable become \code{"logreg"} (two levels) or
+\code{"polyreg"} (more levels); \code{"mode"} on a numeric variable becomes
+\code{"median"}; \code{"logreg"}/\code{"polyreg"} on a numeric variable become \code{"pmm"},
+and swap with each other by the number of levels. The method run is stored
+in \code{variable_methods}, and \code{print()} names the requested imputer next to it
+(e.g. \verb{sex (logreg, for mean)}).
+
+The constant imputers \code{"mean"}, \code{"median"}, \code{"mode"} and \code{"naive"}
+(median for numeric, mode for categorical variables) are computed on all
+observed values of the variable, without bootstrap, so all \code{m} imputations
+carry the same values (as \code{mice.impute.mean()}); they are single
+imputation methods and \code{stochastic} is \code{FALSE} when only they are used.
+The other learners are fitted on a bootstrap sample of the observed rows,
+except \code{"norm"}, \code{"pmm"} and \code{"spmm"}, which draw their parameters from the
+posterior.
+
+\code{"spmm"} is single-step predictive mean matching: a variable imputed by
+\code{"spmm"} is updated in the first iteration only. When every imputed
+variable uses \code{"spmm"}, \code{maxit} is set to 1 (stored in the result), so the
+trace has one row per variable and imputation.
 Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than
 treating any single learner as a guarantee of proper uncertainty
