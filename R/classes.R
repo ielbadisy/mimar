@@ -46,6 +46,10 @@ print.mimar_imputation <- function(x, ...) {
   } else {
     cat("Variables imputed: none\n")
   }
+  if (!is.null(x$where)) {
+    cat("Cells in `where`:", sum(x$where), " observed cells overimputed:",
+        sum(x$where & !is.na(as.data.frame(x$data_original))), "\n")
+  }
   cat("Use complete(x) to extract completed data.\n")
   if (x$m == 1) {
     cat("\nCompleted data preview:\n")

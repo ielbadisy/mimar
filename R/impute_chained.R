@@ -4,11 +4,12 @@
 # (predictor names per variable), `visit` (visit sequence), `passive`
 # (formulas) and `sources` (variables each passive formula reads).
 .chained_plan <- function(x, imputer = "pmm", fit_args = list(), predictors = NULL, visit = NULL,
-                          passive = NULL) {
+                          passive = NULL, where = NULL) {
   vars <- names(x)
   passive <- .check_passive(passive, vars)
   pv <- names(passive)
-  incomplete <- setdiff(vars[colSums(is.na(x)) > 0], pv)
+  wh <- .check_where(where, x)
+  incomplete <- setdiff(vars[vapply(wh, any, logical(1))], pv)
   single <- inherits(imputer, "mimar_imputer") || (length(imputer) == 1 && is.null(names(imputer)))
   specs <- list(); spec <- NULL
   if (single) {
@@ -39,14 +40,26 @@
   methods[pv] <- vapply(passive, function(f) paste(deparse(f), collapse = ""), character(1))
   targets <- names(specs)
   sources <- lapply(passive, function(f) intersect(all.vars(f), vars))
-  # Incomplete variables left unimputed keep NA cells and cannot be predictors
-  # (mice keeps them and leaves the affected rows unimputed).
-  usable <- setdiff(vars, setdiff(incomplete, targets))
+  # Variables keeping NA cells (not imputed, or NA outside `where`) cannot be
+  # predictors (mice keeps them and leaves the affected rows unimputed).
+  usable <- vars[vapply(vars, function(v) {
+    !any(is.na(x[[v]]) & !(wh[[v]] & v %in% c(targets, pv)))
+  }, logical(1))]
   pred <- lapply(stats::setNames(nm = targets), function(nm) {
     setdiff(intersect(.predictor_set(predictors, nm, vars), usable), c(nm, .circular(nm, sources)))
   })
   list(specs = specs, spec = spec, methods = methods, pred = pred,
-       visit = .visit_sequence(visit, x, targets), passive = passive, sources = sources)
+       visit = .visit_sequence(visit, x, targets), passive = passive, sources = sources, where = wh)
+}
+
+.check_where <- function(where, x) {
+  if (is.null(where)) return(lapply(x, is.na))
+  w <- as.matrix(where)
+  if (!is.logical(w) || !identical(dim(w), dim(x)) || anyNA(w) ||
+      !is.null(colnames(w)) && !identical(colnames(w), names(x))) {
+    .mimar_stop("`where` must be a logical matrix without NA, with the dimensions and column names of `x`.")
+  }
+  stats::setNames(lapply(seq_len(ncol(w)), function(j) unname(w[, j])), names(x))
 }
 
 .check_passive <- function(passive, vars) {
@@ -153,7 +166,11 @@
   donors <- as.integer(donors)
   init <- .impute_meanmode(x, m = 1, seed = seed)$imputations[[1]]
   missing_vars <- names(x)[colSums(is.na(x)) > 0]
-  init[setdiff(missing_vars, names(plan$specs))] <- x[setdiff(missing_vars, names(plan$specs))]
+  wh <- plan$where %||% lapply(x, is.na)
+  for (v in missing_vars) {
+    keep <- is.na(x[[v]]) & !(wh[[v]] & v %in% c(names(plan$specs), names(plan$passive)))
+    init[[v]][keep] <- x[[v]][keep]
+  }
   missing_vars <- names(x)[colSums(is.na(x)) > 0]
   variable_methods <- plan$methods
   label <- .plan_label(plan)
@@ -262,7 +279,7 @@
 .impute_chained_one <- function(mi, x, init, plan, maxit, seed, donors,
                                 verbose = FALSE, m_total = NULL) {
   if (!is.null(seed)) set.seed(seed + mi - 1)
-  wh <- lapply(x, is.na)
+  wh <- plan$where %||% lapply(x, is.na)
   completed <- .passive_update(init, plan$passive, plan$sources, wh)
   trace <- list()
   if (verbose) {
@@ -273,7 +290,7 @@
     if (verbose) .mimar_progress(sprintf("  Iteration %s/%s.", iter, maxit))
     for (nm in plan$visit) {
       obs <- !is.na(x[[nm]])
-      mis <- is.na(x[[nm]])
+      mis <- wh[[nm]]
       method_nm <- plan$methods[[nm]]
       if (any(obs) && !(identical(method_nm, "spmm") && iter > 1)) {
         completed[[nm]][mis] <- .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs),
