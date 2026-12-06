@@ -95,7 +95,11 @@ ampute <- function(x, ...) UseMethod("ampute")
 #' learner-agnostic: each imputer is constructed with `imputer()`, trained with
 #' `fitimputer()`, and used through `predict()`.
 #'
-#' Each requested imputer is applied to all incomplete variables it supports.
+#' A single imputer is applied to all incomplete variables it supports; a
+#' named vector or list sets one imputer per variable (as `method` in
+#' `mice::mice()`), `predictors` restricts the imputation model of each
+#' variable (as `predictorMatrix`), and `visit` sets the order of the updates
+#' within an iteration (default: incomplete variables in column order).
 #' Use `imputerregistry()` to inspect target-type compatibility.
 #' Learner-backed methods are supervised stochastic update rules inside the
 #' chained workflow; inspect diagnostics and downstream sensitivity rather than

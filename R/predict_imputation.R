@@ -13,6 +13,17 @@
 #' flows from the test set into the imputation models (as with the `ignore`
 #' argument of `mice::mice()`).
 #'
+#' The per-variable imputers, predictor sets and visit sequence of the
+#' training imputation are reused. A variable complete in training but
+#' missing in `newdata` gets the imputer of the training call (the default
+#' for its type under a per-variable specification) and all usable
+#' predictors. Variables left unimputed in training (`""`) stay missing.
+#'
+#' Not available for `imputer = "missknn"`: missknn imputes the whole table in
+#' one shot and keeps no per-variable model, so new rows cannot be imputed
+#' from the fixed training data; stack the new rows with the training data
+#' and impute them together instead.
+#'
 #' @param object A `mimar_imputation` from [impute()] on the training data.
 #' @param newdata A data frame with the same columns as the training data.
 #' @param maxit Number of chained iterations over the new rows. Default: the
@@ -54,49 +65,55 @@ predict.mimar_imputation <- function(object, newdata, maxit = NULL, seed = NULL,
   maxit <- as.integer(maxit %||% object$maxit %||% 5L)
   if (!is.null(seed)) set.seed(seed)
   vars <- names(newdata)[colSums(is.na(newdata)) > 0]
+  tm <- object$variable_methods
+  specs <- object$imputer_specs %||% list()
+  pred <- object$predictors %||% list()
+  usable <- setdiff(names(train), names(tm)[tm %in% ""])
+  vars <- setdiff(vars, names(tm)[tm %in% ""])
+  for (nm in setdiff(vars, names(specs))) {
+    specs[[nm]] <- if (identical(object$imputer, "mixed") || is.null(object$imputer_spec)) {
+      .as_spec(.chained_method_for(train[[nm]]))
+    } else object$imputer_spec
+  }
   methods <- stats::setNames(vapply(vars, function(nm) {
-    m_nm <- object$variable_methods[[nm]]
-    if (is.null(m_nm) || identical(m_nm, "none")) {
-      m_nm <- .chained_method_for(train[[nm]], method = object$imputer, variable = nm)
+    m_nm <- tm[[nm]]
+    if (is.null(m_nm) || m_nm %in% c("none", "")) {
+      m_nm <- .compatible_imputer_method(specs[[nm]]$method, train[[nm]])
     }
     m_nm
   }, character(1)), vars)
-  spec <- object$imputer_spec
+  for (nm in setdiff(vars, names(pred))) pred[[nm]] <- setdiff(usable, nm)
+  visit <- c(object$visit[object$visit %in% vars], setdiff(vars, object$visit))
   donors <- object$donors %||% 5L
 
   imputations <- lapply(object$imputations, function(tk) {
     tk <- as.data.frame(tk)
-    fits <- lapply(vars, function(nm) {
+    fits <- lapply(stats::setNames(nm = vars), function(nm) {
       obs <- which(!is.na(train[[nm]]))
       if (!length(obs)) .mimar_stop("Variable `", nm, "` is never observed in the training data.")
-      method_nm <- methods[[nm]]
-      .fit_step(.clone_imputer_spec(spec, method_nm), method_nm, tk, train[[nm]], obs,
-                setdiff(names(train), nm), train[[nm]], nm, donors)
+      .step_fit(specs[[nm]], methods[[nm]], tk, train[[nm]], obs, pred[[nm]], nm, donors)
     })
-    names(fits) <- vars
     completed <- newdata
-    for (nm in vars) {
-      fill <- .simple_fill_value(tk[[nm]])
-      completed[[nm]] <- .fill_missing_vector(completed[[nm]], fill)
-    }
+    for (nm in vars) completed[[nm]] <- .fill_missing_vector(completed[[nm]], .simple_fill_value(tk[[nm]]))
     for (iter in seq_len(max(1L, maxit))) {
-      for (nm in vars) {
+      for (nm in visit) {
         mis <- is.na(newdata[[nm]])
-        predictors <- setdiff(names(train), nm)
-        pred <- stats::predict(fits[[nm]], completed[mis, predictors, drop = FALSE])
-        completed[[nm]][mis] <- .restore_imputed_values(train[[nm]], pred, n = sum(mis))
+        p <- stats::predict(fits[[nm]], completed[mis, pred[[nm]], drop = FALSE])
+        completed[[nm]][mis] <- .restore_imputed_values(train[[nm]], p, n = sum(mis))
       }
     }
     .as_dt(completed)
   })
+  spec <- object$imputer_spec
 
   out <- list(imputations = imputations, data = imputations[[1]],
               call = match.call(), data_original = .as_dt(newdata),
               m = length(imputations), imputer = object$imputer,
-              imputer_spec = spec, maxit = maxit, seed = seed,
+              imputer_spec = spec, imputer_specs = specs[vars], predictors = pred[vars],
+              visit = visit, maxit = maxit, seed = seed,
               donors = as.integer(donors), ncore = 1L,
-              variable_methods = c(stats::setNames(rep("none", ncol(newdata)), names(newdata))[
-                setdiff(names(newdata), vars)], methods)[names(newdata)],
+              variable_methods = replace(stats::setNames(rep("none", ncol(newdata)), names(newdata)),
+                                         vars, methods),
               imputed_cells = .imputed_cells_summary(newdata, imputations[[1]]),
               diagnostics = list(strategy = "predict_from_training",
                                  imputer = object$imputer,
