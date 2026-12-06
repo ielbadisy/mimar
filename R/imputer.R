@@ -113,10 +113,14 @@ imputer.mimar_imputer <- function(method, ...) {
 #'     observed rows are scored with \eqn{\hat\beta}, missing rows with
 #'     \eqn{\dot\beta}, and one donor is sampled at random from the
 #'     `donors` closest observed rows.
-#'   \item `"logreg"` fits a binomial GLM and draws classes from fitted
-#'     Bernoulli probabilities.
-#'   \item `"polyreg"` fits one-vs-rest binomial GLMs and samples classes from
-#'     normalized class probabilities.
+#'   \item `"logreg"` fits a binomial GLM, draws its coefficients from
+#'     \eqn{N(\hat\beta, \hat V)} (as `mice.impute.logreg()`) and draws classes
+#'     from the resulting Bernoulli probabilities, so that `predict()` is a
+#'     proper draw, as for `"norm"` and `"pmm"`.
+#'   \item `"polyreg"` fits one-vs-rest binomial GLMs (not a multinomial
+#'     model), draws the coefficients of each in the same way and samples
+#'     classes from the normalized class probabilities. Ordered factors are
+#'     imputed as unordered.
 #'   \item `"cart"` grows one `rpart` tree (`minbucket = 5`, `cp = 1e-4`) and,
 #'     for a numeric target, draws one observed value among the rows in the
 #'     terminal node of the incomplete row; for a categorical target it draws a
@@ -129,7 +133,31 @@ imputer.mimar_imputer <- function(method, ...) {
 #'     does the same in the space of the first `ncp` FAMD components;
 #'     `"hotdeck"` draws a random observed value within the cell formed by the
 #'     categorical predictors.
-#'   \item `"bart"` imputes a posterior predictive draw for numeric targets.
+#'   \item `"bart"` imputes a posterior predictive draw for numeric targets
+#'     (one random posterior iteration plus its residual noise); for a
+#'     categorical target it draws a class from the probabilities of one random
+#'     posterior iteration of `pbart()` (one fit per class, renormalised).
+#'   \item `"superlearner"` (alias `"sl"`) cross-validates every imputer of
+#'     `library` (default `c("pmm", "knn", "rpart")`) on its point predictions,
+#'     the conditional mean for a numeric target and the class probabilities for
+#'     a categorical one (squared error or Brier score), never on its random
+#'     draws. The out-of-fold predictions are combined by non-negative least
+#'     squares, normalised to sum to one (`metalearner = "nnls"`, the
+#'     SuperLearner default); `"inverse_loss"`, `"best"` and `"equal"` weights
+#'     are also available. Folds are assigned by `id` (inside [impute()] the
+#'     original row of each bootstrap copy), so copies of a row never fall in
+#'     both training and validation folds. A numeric target is imputed from the
+#'     weighted conditional mean, a categorical one by a draw from the weighted
+#'     class probabilities.
+#'   \item For a categorical target, every learner draws the imputed class from
+#'     its predicted class probabilities (`rpart` and `cart` leaf proportions,
+#'     Platt probabilities for `"svm"`, posterior probabilities for
+#'     `"nbayes"`, `"glmnet"`, `"ranger"`, `"fastgbm"`, `"xgboost"`,
+#'     `"densemlp"`); none imputes the modal class.
+#'   \item `"nbayes"` on a numeric target cuts it into at most five quantile
+#'     bins, draws a bin from its posterior probabilities and then an observed
+#'     value within the bin, so extreme values are only imputed from the
+#'     extreme bins.
 #'   \item For numeric targets, `"ranger"`, `"rpart"`, `"svm"`, `"glmnet"`,
 #'     `"fastgbm"`, `"xgboost"`, `"densemlp"` and `"superlearner"` predict a
 #'     conditional mean. `predict()` on a `fitimputer()` fit returns that mean;
@@ -204,6 +232,8 @@ fitimputer <- function(object, x, y, target = y, variable = "target",
     sl = do.call(.fit_superlearner_imputer, c(list(object, x, y, target, variable, donors), fit_args)),
     densemlp = do.call(.fit_densemlp_imputer, c(list(object, x, y, target, variable), fit_args))
   )
+  # factor levels of the fitting predictors, so that new rows are coded alike
+  fitted$xlevels <- fitted$xlevels %||% .factor_levels(x)
   fitted
 }
 
@@ -217,33 +247,128 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
 .predict_raw <- function(object, newdata) {
   method <- object$imputer$method
   if (!is.null(object$value)) return(rep(object$value, nrow(newdata)))
+  if (.is_donor_fit(object)) return(.donor_values(object$y, vapply(.donor_pools(object, newdata), .pick1, integer(1))))
+  if (!identical(object$task, "numeric")) return(.draw_class(.class_prob(object, newdata)))
   switch(method,
-    mean = rep(object$value, nrow(newdata)),
-    median = rep(object$value, nrow(newdata)),
-    mode = rep(object$value, nrow(newdata)),
-    naive = rep(object$value, nrow(newdata)),
     norm = .predict_linear_imputer(object, newdata, stochastic = TRUE),
     pmm = .predict_pmm_imputer(object, newdata),
     spmm = .predict_pmm_imputer(object, newdata),
-    logreg = .predict_logreg_imputer(object, newdata),
-    polyreg = .predict_polyreg_imputer(object, newdata),
-    rf = .predict_rf_imputer(object, newdata),
-    ranger = .predict_ranger_imputer(object, newdata),
-    cart = .predict_cart_imputer(object, newdata),
-    rpart = .predict_generic_model_imputer(object, newdata),
-    nbayes = .predict_generic_model_imputer(object, newdata),
-    svm = .predict_generic_model_imputer(object, newdata),
+    nbayes = .predict_nbayes_numeric(object, newdata),
     bart = .predict_bart_imputer(object, newdata),
-    glmnet = .predict_glmnet_imputer(object, newdata),
-    fastgbm = .predict_fastgbm_imputer(object, newdata),
-    xgboost = .predict_xgboost_imputer(object, newdata),
-    knn = .predict_donor_imputer(object, newdata),
-    hotdeck = .predict_donor_imputer(object, newdata),
-    famd = .predict_famd_imputer(object, newdata),
-    superlearner = .predict_superlearner_imputer(object, newdata),
-    sl = .predict_superlearner_imputer(object, newdata),
-    densemlp = .predict_densemlp_imputer(object, newdata)
+    superlearner = , sl = .point_pred(object, newdata),
+    .predict_mean(object, newdata)
   )
+}
+
+# Donor imputers draw one observed row from a pool per incomplete row; cart
+# does so only for a numeric target (a categorical one draws from leaf proportions).
+.is_donor_fit <- function(object) {
+  object$imputer$method %in% c("knn", "hotdeck", "famd", "rf") ||
+    (object$imputer$method == "cart" && identical(object$task, "numeric"))
+}
+
+.pick1 <- function(p) p[sample.int(length(p), 1)]
+
+# One class per row drawn from a matrix of class probabilities (columns = levels).
+.draw_class <- function(p) {
+  p[!is.finite(p) | p < 0] <- 0
+  p[rowSums(p) <= 0, ] <- 1
+  cum <- (p / rowSums(p)) %*% (row(diag(ncol(p))) <= col(diag(ncol(p))))
+  colnames(p)[1 + rowSums(cum[, -ncol(p), drop = FALSE] < stats::runif(nrow(p)))]
+}
+
+.target_levels <- function(target) {
+  if (is.factor(target)) levels(target) else sort(unique(as.character(target[!is.na(target)])))
+}
+
+# Columns of a class probability matrix put in the order of `lev`; absent levels get 0.
+.align_prob <- function(p, lev) {
+  p <- matrix(p, ncol = NCOL(p), dimnames = list(NULL, colnames(p)))
+  out <- matrix(0, nrow(p), length(lev), dimnames = list(NULL, lev))
+  common <- intersect(colnames(p), lev)
+  out[, common] <- p[, common, drop = FALSE]
+  out
+}
+
+# Conditional mean of a numeric target (no draw): the quantity matched by
+# predictive mean matching and combined by the Super Learner.
+.predict_mean <- function(object, newdata) {
+  if (!is.null(object$value)) return(rep(as.numeric(object$value), nrow(newdata)))
+  if (.is_donor_fit(object)) return(vapply(.donor_pools(object, newdata), function(p) mean(object$y[p]), numeric(1)))
+  xnew <- .align_xlevels(object, newdata)
+  as.numeric(switch(object$imputer$method,
+    norm = , pmm = , spmm = suppressWarnings(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata))),
+    ranger = stats::predict(object$fit, data = xnew)$predictions,
+    rpart = stats::predict(object$fit, newdata = xnew),
+    svm = suppressWarnings(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata))),
+    nbayes = .class_prob(object, newdata) %*% object$bin_mean,
+    bart = .capture(colMeans(stats::predict(object$fit, newdata = .model_matrix_align(object, newdata)))),
+    glmnet = stats::predict(object$fit, newx = .model_matrix_align(object, newdata), s = "lambda.min"),
+    fastgbm = stats::predict(object$fit, xnew),
+    xgboost = stats::predict(object$fit, newdata = xgboost::xgb.DMatrix(.model_matrix_align(object, newdata))),
+    densemlp = stats::predict(object$fit, xnew, type = "response"),
+    superlearner = , sl = .point_pred(object, newdata)))
+}
+
+# Point prediction: conditional mean (numeric) or class probabilities at the
+# fitted parameters (categorical), as used by the Super Learner.
+.point_pred <- function(object, newdata, lev = NULL) {
+  if (identical(.target_task(object$target), "numeric")) {
+    if (object$imputer$method %in% c("superlearner", "sl")) {
+      return(drop(vapply(object$fits, .predict_mean, numeric(nrow(newdata)), newdata = newdata) %*% object$weights))
+    }
+    return(.predict_mean(object, newdata))
+  }
+  .align_prob(.class_prob(object, newdata, point = TRUE), lev %||% .target_levels(object$target))
+}
+
+.capture <- function(expr) {
+  utils::capture.output(out <- expr)
+  out
+}
+
+# Class probabilities for a categorical target; `point = TRUE` uses the fitted
+# parameters instead of the parameter draw (logreg, polyreg, bart).
+.class_prob <- function(object, newdata, point = FALSE) {
+  lev <- if (identical(object$task, "numeric")) object$levels else .target_levels(object$target)
+  if (!is.null(object$value)) return(.align_prob(matrix(1, nrow(newdata), 1, dimnames = list(NULL, as.character(object$value))), lev))
+  if (.is_donor_fit(object)) {
+    pools <- .donor_pools(object, newdata)
+    tab <- vapply(pools, function(p) tabulate(match(as.character(object$y[p]), lev), length(lev)) / length(p),
+                  numeric(length(lev)))
+    return(matrix(tab, ncol = length(lev), byrow = TRUE, dimnames = list(NULL, lev)))
+  }
+  xnew <- .align_xlevels(object, newdata)
+  two <- function(q) unname(cbind(1 - q, q))
+  p <- switch(object$imputer$method,
+    logreg = two(suppressWarnings(stats::predict(if (point) object$fit else object$fit_draw,
+                                                 newdata = .align_xlevels(object$fit, newdata), type = "response"))),
+    polyreg = vapply(if (point) object$fits else object$fits_draw, function(mod) {
+      suppressWarnings(stats::predict(mod, newdata = .align_xlevels(object$fits[[1]], newdata), type = "response"))
+    }, numeric(nrow(newdata))),
+    ranger = stats::predict(object$fit, data = xnew)$predictions,
+    cart = , rpart = stats::predict(object$fit, newdata = xnew, type = "prob"),
+    nbayes = stats::predict(object$fit, newdata = xnew, type = "prob"),
+    svm = attr(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata), probability = TRUE),
+               "probabilities"),
+    bart = .bart_prob(object, newdata, point),
+    glmnet = {
+      q <- stats::predict(object$fit, newx = .model_matrix_align(object, newdata), s = "lambda.min",
+                          type = "response")
+      if (object$task == "binary") two(as.numeric(q)) else matrix(q, nrow(newdata))
+    },
+    fastgbm = if (object$task == "binary") two(as.numeric(stats::predict(object$fit, xnew, type = "response")))
+              else stats::predict(object$fit, xnew, type = "prob"),
+    xgboost = {
+      q <- stats::predict(object$fit, newdata = xgboost::xgb.DMatrix(.model_matrix_align(object, newdata)))
+      if (object$task == "binary") two(as.numeric(q)) else matrix(q, nrow(newdata))
+    },
+    densemlp = stats::predict(object$fit, xnew, type = "prob"),
+    superlearner = , sl = Reduce(`+`, Map(function(f, w) w * .point_pred(f, newdata, lev), object$fits, object$weights))
+  )
+  p <- matrix(p, nrow(newdata), dimnames = list(NULL, colnames(p)))
+  if (is.null(colnames(p))) colnames(p) <- object$levels
+  .align_prob(p, lev)
 }
 
 .validate_imputer_support <- function(object, target, variable) {
@@ -278,7 +403,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   draw <- .draw_linear_posterior(fitted)
   structure(list(imputer = object, fit = fitted, y = y, fitted = stats::fitted(fitted),
                  fit_draw = draw$fit, sigma_draw = draw$sigma,
-                 resid_sd = draw$sigma, target = target, donors = donors),
+                 resid_sd = draw$sigma, target = target, donors = donors, task = "numeric"),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -310,7 +435,8 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   dat <- data.frame(.mimar_y = y_fac, .fit_predictors(x), check.names = FALSE)
   fitted <- try(suppressWarnings(stats::glm(.mimar_y ~ ., data = dat, family = stats::binomial())), silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .mode_value(target), target))
-  structure(list(imputer = object, fit = fitted, levels = levels(y_fac), y = y, target = target),
+  structure(list(imputer = object, fit = fitted, fit_draw = .draw_glm(fitted), levels = levels(y_fac), y = y,
+                 target = target, task = "binary"),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -327,8 +453,19 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   if (any(vapply(fits, inherits, logical(1), "try-error"))) {
     return(.fit_constant_imputer(object, .mode_value(target), target))
   }
-  structure(list(imputer = object, fits = fits, levels = levels(y_fac), y = y, target = target),
+  structure(list(imputer = object, fits = fits, fits_draw = lapply(fits, .draw_glm), levels = levels(y_fac),
+                 y = y, target = target, task = "multiclass"),
             class = c("mimar_imputer_fit", "list"))
+}
+
+# Coefficients drawn from their approximate posterior N(beta_hat, V), as in
+# mice.impute.logreg(), so that fitimputer() + predict() is a proper draw.
+.draw_glm <- function(fit) {
+  b <- stats::coef(fit); ok <- !is.na(b)
+  r <- try(chol(stats::vcov(fit)[ok, ok, drop = FALSE]), silent = TRUE)
+  if (!inherits(r, "try-error")) b[ok] <- b[ok] + drop(crossprod(r, stats::rnorm(sum(ok))))
+  fit$coefficients <- b
+  fit
 }
 
 .predict_linear_imputer <- function(object, newdata, stochastic) {
@@ -352,29 +489,6 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   object$y[idx]
 }
 
-.predict_logreg_imputer <- function(object, newdata) {
-  prob <- suppressWarnings(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata), type = "response"))
-  fallback <- mean(as.character(object$y) == object$levels[2], na.rm = TRUE)
-  if (!is.finite(fallback)) fallback <- 0.5
-  prob[!is.finite(prob)] <- fallback
-  prob <- pmin(pmax(prob, 0), 1)
-  object$levels[1 + stats::rbinom(length(prob), 1, prob)]
-}
-
-.predict_polyreg_imputer <- function(object, newdata) {
-  xnew <- .model_predictors(newdata)
-  probs <- vapply(object$fits, function(mod) {
-    suppressWarnings(stats::predict(mod, newdata = xnew, type = "response"))
-  }, numeric(nrow(xnew)))
-  # vapply drops to a vector when there is a single row to impute
-  probs <- matrix(probs, nrow = nrow(xnew))
-  probs[!is.finite(probs)] <- 0
-  zero_rows <- rowSums(probs) <= .Machine$double.eps
-  if (any(zero_rows)) probs[zero_rows, ] <- 1 / length(object$levels)
-  probs <- probs / pmax(rowSums(probs), .Machine$double.eps)
-  apply(probs, 1, function(p) object$levels[sample(seq_along(object$levels), 1, prob = p)])
-}
-
 .fit_ranger_imputer <- function(object, x, y, target, variable, num.trees = 100, ...) {
   .require_backend("ranger", object$method)
   dat <- data.frame(.mimar_y = .model_target(y), .model_predictors(x), check.names = FALSE)
@@ -385,15 +499,6 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
   structure(list(imputer = object, fit = fitted, target = target, task = task, y = y),
             class = c("mimar_imputer_fit", "list"))
-}
-
-.predict_ranger_imputer <- function(object, newdata) {
-  pred <- stats::predict(object$fit, data = .model_predictors(newdata))$predictions
-  if (object$task != "numeric" && is.matrix(pred)) {
-    lev <- colnames(pred)
-    return(apply(pred, 1, function(p) lev[sample(seq_along(lev), 1, prob = p)]))
-  }
-  pred
 }
 
 .fit_rpart_imputer <- function(object, x, y, target, variable, ...) {
@@ -413,19 +518,30 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     breaks <- unique(stats::quantile(as.numeric(y), probs = seq(0, 1, length.out = min(6, length(unique(y)) + 1)),
                                      na.rm = TRUE, names = FALSE))
     if (length(breaks) < 3) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
-    y_bin <- cut(as.numeric(y), breaks = breaks, include.lowest = TRUE, ordered_result = TRUE)
+    y_bin <- droplevels(cut(as.numeric(y), breaks = breaks, include.lowest = TRUE, ordered_result = TRUE))
     dat <- data.frame(.mimar_y = y_bin, .model_predictors(x), check.names = FALSE)
     fitted <- try(suppressWarnings(naivebayes::naive_bayes(.mimar_y ~ ., data = dat, ...)), silent = TRUE)
     if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
     return(structure(list(imputer = object, fit = fitted, target = target, task = task,
-                          y = y, y_bin = y_bin, levels = levels(y_bin)),
+                          y = y, y_bin = y_bin, levels = levels(y_bin), xlevels = .factor_levels(x),
+                          bin_mean = as.numeric(tapply(as.numeric(y), y_bin, mean))),
                      class = c("mimar_imputer_fit", "list")))
   }
   dat <- data.frame(.mimar_y = factor(y), .model_predictors(x), check.names = FALSE)
   fitted <- try(suppressWarnings(naivebayes::naive_bayes(.mimar_y ~ ., data = dat, ...)), silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .mode_value(target), target))
-  structure(list(imputer = object, fit = fitted, target = target, task = task),
+  structure(list(imputer = object, fit = fitted, target = target, task = task, levels = levels(factor(y)),
+                 xlevels = .factor_levels(x)),
             class = c("mimar_imputer_fit", "list"))
+}
+
+.factor_levels <- function(x) Filter(Negate(is.null), .predictor_levels(x))
+
+# Numeric nbayes: a quantile bin is drawn from its predicted probabilities,
+# then an observed value is drawn within the bin.
+.predict_nbayes_numeric <- function(object, newdata) {
+  bins <- .draw_class(.class_prob(object, newdata))
+  .donor_values(object$y, vapply(bins, function(b) .pick1(which(as.character(object$y_bin) == b)), integer(1)))
 }
 
 .fit_svm_imputer <- function(object, x, y, target, variable, ...) {
@@ -451,12 +567,12 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     }, silent = TRUE)
     if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
     return(structure(list(imputer = object, fit = fitted, target = target, task = task,
-                          x_cols = colnames(x_mat), x_levels = .predictor_levels(x)),
+                          x_cols = colnames(x_mat)),
                      class = c("mimar_imputer_fit", "list")))
   }
   levels <- levels(factor(y))
   if (length(levels) < 2) return(.fit_constant_imputer(object, .mode_value(target), target))
-  fits <- lapply(levels[-1], function(lvl) {
+  fits <- lapply(if (length(levels) == 2) levels[2] else levels, function(lvl) {
     y_bin <- as.integer(as.character(y) == lvl)
     fit <- try({
       utils::capture.output(
@@ -471,7 +587,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     return(.fit_constant_imputer(object, .mode_value(target), target))
   }
   structure(list(imputer = object, fit = fits, target = target, task = task, levels = levels,
-                 x_cols = colnames(x_mat), x_levels = .predictor_levels(x)),
+                 x_cols = colnames(x_mat)),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -484,7 +600,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   fitted <- try(suppressWarnings(glmnet::cv.glmnet(x = x_mat, y = y_fit, family = fam, ...)), silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
   structure(list(imputer = object, fit = fitted, target = target, task = task, levels = if (task == "numeric") NULL else levels(factor(y)),
-                 x_cols = colnames(x_mat), x_levels = .predictor_levels(x)),
+                 x_cols = colnames(x_mat)),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -522,7 +638,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   if (inherits(fitted, "try-error")) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
   structure(list(imputer = object, fit = fitted, target = target, task = task,
                  levels = if (task == "numeric") NULL else levels(factor(y)),
-                 x_cols = colnames(x_mat), x_levels = .predictor_levels(x)),
+                 x_cols = colnames(x_mat)),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -541,23 +657,10 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
             class = c("mimar_imputer_fit", "list"))
 }
 
-.predict_densemlp_imputer <- function(object, newdata) {
-  xnew <- .model_predictors(newdata)
-  if (object$task == "numeric") {
-    pred <- try(stats::predict(object$fit, xnew, type = "response"), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    return(as.numeric(pred))
-  }
-  prob <- try(stats::predict(object$fit, xnew, type = "prob"), silent = TRUE)
-  if (inherits(prob, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  lev <- colnames(prob)
-  apply(prob, 1, function(p) lev[sample(seq_along(lev), 1, prob = p)])
-}
-
 .fit_donor_imputer <- function(object, x, y, target, variable, donors, method = "knn") {
   structure(list(imputer = object, x_df = .model_predictors(x), y = y, target = target,
                  task = .target_task(target), donors = donors, method = method,
-                 x_levels = .predictor_levels(x)),
+                 xlevels = .factor_levels(x)),
             class = c("mimar_imputer_fit", "list"))
 }
 
@@ -605,234 +708,140 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   z
 }
 
+# Super Learner: each candidate is cross-validated on its point predictions
+# (conditional means, or class probabilities), never on its random draws, and
+# the out-of-fold predictions are stacked by non-negative least squares.
+# Folds are assigned by `id`, so copies of a bootstrap row share a fold.
 .fit_superlearner_imputer <- function(object, x, y, target, variable, donors,
-                                      library = c("pmm", "knn", "rpart"),
-                                      folds = 5,
-                                      metalearner = c("inverse_loss", "best", "equal"),
-                                      ...) {
+                                      library = c("pmm", "knn", "rpart"), folds = 5,
+                                      metalearner = c("nnls", "inverse_loss", "best", "equal"),
+                                      id = NULL, ...) {
   metalearner <- match.arg(metalearner)
-  candidate_library <- unique(as.character(library))
-  candidate_library <- setdiff(candidate_library, c("superlearner", "sl", "missknn"))
-  if (!length(candidate_library)) {
-    .mimar_stop("`library` must contain at least one non-superlearner imputer.")
-  }
-  methods <- unique(vapply(candidate_library, .compatible_imputer_method, character(1), x = target))
-  methods <- methods[methods != object$method]
-  if (!length(methods)) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
-
-  n <- length(y)
-  folds <- min(max(2L, as.integer(folds)), n)
-  fold_id <- sample(rep(seq_len(folds), length.out = n))
-  losses <- vapply(methods, function(method) {
-    fold_losses <- vapply(seq_len(folds), function(fold) {
-      train <- fold_id != fold
-      valid <- fold_id == fold
-      if (!any(train) || !any(valid)) return(NA_real_)
-      learner <- imputer(method)
-      fitted <- try(fitimputer(learner, x = x[train, , drop = FALSE], y = y[train],
-                               target = target, variable = variable, donors = donors),
-                    silent = TRUE)
-      if (inherits(fitted, "try-error")) return(NA_real_)
-      pred <- try(stats::predict(fitted, x[valid, , drop = FALSE]), silent = TRUE)
-      if (inherits(pred, "try-error")) return(NA_real_)
-      .superlearner_loss(y[valid], pred, target)
-    }, numeric(1))
-    mean(fold_losses, na.rm = TRUE)
-  }, numeric(1))
-
-  fits <- lapply(methods, function(method) {
-    try(fitimputer(imputer(method), x = x, y = y, target = target, variable = variable,
-                   donors = donors), silent = TRUE)
+  lib <- setdiff(unique(as.character(library)), c("superlearner", "sl", "missknn"))
+  if (!length(lib)) .mimar_stop("`library` must contain at least one non-superlearner imputer.")
+  methods <- unique(vapply(lib, .compatible_imputer_method, character(1), x = target))
+  num <- .target_task(target) == "numeric"
+  lev <- if (!num) .target_levels(target)
+  id <- id %||% seq_along(y); u <- unique(id)
+  fold <- sample(rep_len(seq_len(min(max(2L, as.integer(folds)), length(u))), length(u)))[match(id, u)]
+  truth <- if (num) .target_to_numeric(y) else outer(as.character(y), lev, "==") * 1
+  oof <- lapply(methods, function(mt) {
+    out <- truth; out[] <- NA_real_
+    for (k in unique(fold)) {
+      tr <- fold != k
+      f <- try(fitimputer(mt, x = x[tr, , drop = FALSE], y = y[tr], target = target, variable = variable,
+                          donors = donors), silent = TRUE)
+      p <- if (!inherits(f, "try-error")) try(.point_pred(f, x[!tr, , drop = FALSE], lev), silent = TRUE)
+      if (is.null(p) || inherits(p, "try-error")) next
+      if (num) out[!tr] <- p else out[!tr, ] <- p
+    }
+    as.numeric(out)
   })
-  ok <- !vapply(fits, inherits, logical(1), what = "try-error")
-  methods <- methods[ok]
-  losses <- losses[ok]
-  fits <- fits[ok]
-  if (!length(fits)) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
-
-  weights <- .superlearner_weights(losses, metalearner = metalearner)
-  structure(list(imputer = object, fits = fits, methods = methods, weights = weights,
-                 losses = losses, target = target, task = .target_task(target),
-                 metalearner = metalearner, library = candidate_library),
+  z <- do.call(cbind, oof); t <- as.numeric(truth)
+  fin <- which(colSums(!is.na(z)) > 0)
+  if (!length(fin)) return(.fit_constant_imputer(object, .simple_fill_value(target), target))
+  ok <- stats::complete.cases(z[, fin])
+  # loss per row: squared error, or Brier score summed over classes
+  losses <- rep(Inf, length(methods))
+  losses[fin] <- colSums((z[ok, fin, drop = FALSE] - t[ok])^2) / sum(ok) * if (num) 1 else length(lev)
+  weights <- if (metalearner == "nnls") .nnls(z[ok, fin, drop = FALSE], t[ok], length(methods), fin) else
+    .superlearner_weights(losses, metalearner)
+  use <- which(weights > 0)
+  fits <- lapply(methods[use], function(mt) {
+    fitimputer(mt, x = x, y = y, target = target, variable = variable, donors = donors)
+  })
+  structure(list(imputer = object, fits = fits, methods = methods[use], weights = weights[use] / sum(weights[use]),
+                 losses = stats::setNames(losses, methods), all_weights = stats::setNames(weights, methods),
+                 target = target, task = .target_task(target), metalearner = metalearner, library = lib),
             class = c("mimar_imputer_fit", "list"))
 }
 
-.superlearner_loss <- function(truth, pred, target) {
-  keep <- !is.na(truth) & !is.na(pred)
-  truth <- truth[keep]
-  pred <- pred[keep]
-  if (!length(truth)) return(NA_real_)
-  if (is.numeric(target) || is.integer(target) || inherits(target, "Date")) {
-    pred <- suppressWarnings(as.numeric(pred))
-    truth <- as.numeric(truth)
-    keep <- is.finite(truth) & is.finite(pred)
-    if (!any(keep)) return(NA_real_)
-    return(mean((pred[keep] - truth[keep])^2, na.rm = TRUE))
+# Non-negative least squares by enumeration of active sets (the library is
+# small), weights normalised to sum to one, as SuperLearner's method.NNLS.
+.nnls <- function(z, t, J = ncol(z), cols = seq_len(ncol(z))) {
+  out <- numeric(J); best <- Inf
+  for (s in seq_len(2^ncol(z) - 1)) {
+    k <- which(bitwAnd(s, 2^(seq_len(ncol(z)) - 1)) > 0)
+    b <- qr.coef(qr(z[, k, drop = FALSE]), t)
+    if (anyNA(b) || any(b < 0)) next
+    r <- sum((t - z[, k, drop = FALSE] %*% b)^2)
+    if (r < best) { best <- r; out[] <- 0; out[cols[k]] <- b }
   }
-  mean(as.character(pred) != as.character(truth), na.rm = TRUE)
+  if (sum(out) > 0) out / sum(out) else replace(out, cols, 1 / length(cols))
 }
 
 .superlearner_weights <- function(losses, metalearner) {
-  losses[!is.finite(losses)] <- Inf
-  if (identical(metalearner, "equal") || !any(is.finite(losses))) {
-    return(rep(1 / length(losses), length(losses)))
-  }
-  if (identical(metalearner, "best")) {
-    out <- rep(0, length(losses))
-    out[which.min(losses)] <- 1
-    return(out)
-  }
+  if (metalearner == "equal" || !any(is.finite(losses))) return(rep(1 / length(losses), length(losses)))
+  if (metalearner == "best") return(as.numeric(seq_along(losses) == which.min(losses)))
   inv <- 1 / pmax(losses, .Machine$double.eps)
-  inv[!is.finite(inv)] <- 0
-  if (!sum(inv)) rep(1 / length(inv), length(inv)) else inv / sum(inv)
-}
-
-.predict_superlearner_imputer <- function(object, newdata) {
-  preds <- lapply(object$fits, function(fit) {
-    try(stats::predict(fit, newdata), silent = TRUE)
-  })
-  ok <- !vapply(preds, inherits, logical(1), what = "try-error")
-  preds <- preds[ok]
-  weights <- object$weights[ok]
-  if (!length(preds) || !sum(weights)) {
-    return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  }
-  weights <- weights / sum(weights)
-  if (object$task == "numeric") {
-    mat <- do.call(cbind, lapply(preds, function(p) suppressWarnings(as.numeric(p))))
-    out <- vapply(seq_len(nrow(mat)), function(i) {
-      vals <- mat[i, ]
-      keep <- is.finite(vals) & weights > 0
-      if (!any(keep)) return(as.numeric(.simple_fill_value(object$target)))
-      sum(vals[keep] * weights[keep]) / sum(weights[keep])
-    }, numeric(1))
-    return(out)
-  }
-  lev <- if (is.factor(object$target)) levels(object$target) else unique(as.character(object$target[!is.na(object$target)]))
-  if (!length(lev)) lev <- as.character(.simple_fill_value(object$target))
-  mat <- do.call(cbind, lapply(preds, as.character))
-  vapply(seq_len(nrow(mat)), function(i) {
-    scores <- stats::setNames(rep(0, length(lev)), lev)
-    for (j in seq_along(weights)) {
-      val <- mat[i, j]
-      if (!is.na(val) && val %in% names(scores)) scores[[val]] <- scores[[val]] + weights[[j]]
-    }
-    if (!sum(scores)) return(as.character(.simple_fill_value(object$target)))
-    names(scores)[which.max(scores)]
-  }, character(1))
-}
-
-.predict_generic_model_imputer <- function(object, newdata) {
-  if (object$imputer$method == "nbayes" && object$task == "numeric") {
-    pred_bin <- try(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata)), silent = TRUE)
-    if (inherits(pred_bin, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    pred_bin <- as.character(pred_bin)
-    return(vapply(pred_bin, function(bin) {
-      donors <- object$y[as.character(object$y_bin) == bin]
-      donors <- donors[!is.na(donors)]
-      if (!length(donors)) return(.simple_fill_value(object$target))
-      sample(donors, 1)
-    }, numeric(1)))
-  } else if (object$imputer$method == "nbayes") {
-    pred <- try(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata)), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    return(as.character(pred))
-  }
-  if (object$imputer$method == "rpart" && object$task != "numeric") {
-    pred <- try(stats::predict(object$fit, newdata = .model_predictors(newdata), type = "class"), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    return(as.character(pred))
-  }
-  pred <- try(suppressWarnings(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata))), silent = TRUE)
-  if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  .as_prediction_vector(pred)
+  inv / sum(inv)
 }
 
 .predict_bart_imputer <- function(object, newdata) {
-  x_mat <- .model_matrix_align(newdata, object$x_cols)
-  if (object$task == "numeric") {
-    # predict.wbart returns posterior draws (ndpost x n); impute the posterior mean.
-    # one posterior predictive draw: a random posterior iteration plus its residual noise
-    utils::capture.output(pred <- stats::predict(object$fit, newdata = x_mat))
-    d <- sample.int(nrow(pred), 1)
-    sigma <- utils::tail(object$fit$sigma, nrow(pred))[d]
-    return(as.numeric(pred[d, ]) + stats::rnorm(ncol(pred), sd = sigma))
-  }
-  probs_pos <- sapply(object$fit, function(fit) {
-    pred <- try(utils::capture.output(out <- stats::predict(fit, x_mat)), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(NA_real_, nrow(newdata)))
-    out$prob.test.mean
+  # one posterior predictive draw: a random posterior iteration plus its residual noise
+  pred <- .capture(stats::predict(object$fit, newdata = .model_matrix_align(object, newdata)))
+  d <- sample.int(nrow(pred), 1)
+  sigma <- utils::tail(object$fit$sigma, nrow(pred))[d]
+  as.numeric(pred[d, ]) + stats::rnorm(ncol(pred), sd = sigma)
+}
+
+# Class probabilities from the pbart fits: the posterior mean (point) or one
+# random posterior iteration (draw); one-vs-rest fits are renormalised.
+.bart_prob <- function(object, newdata, point) {
+  x_mat <- .model_matrix_align(object, newdata)
+  pr <- lapply(object$fit, function(f) .capture(stats::predict(f, x_mat)))
+  d <- sample.int(nrow(pr[[1]]$prob.test), 1)
+  q <- vapply(pr, function(o) if (point) o$prob.test.mean else o$prob.test[d, ], numeric(nrow(newdata)))
+  q <- matrix(q, nrow(newdata))
+  if (ncol(q) == 1) cbind(1 - q, q) else q
+}
+
+# Donor pools (indices of observed rows), one per row of `newdata`.
+.donor_pools <- function(object, newdata) {
+  switch(object$imputer$method,
+    knn = {
+      mats <- .paired_model_matrices(object$x_df, .align_xlevels(object, newdata))
+      .nearest_pools(mats$observed, mats$new, object$donors)
+    },
+    famd = .nearest_pools(object$scores, .famd_matrix(newdata, object$basis) %*% object$rotation, object$donors),
+    hotdeck = {
+      # cells formed by the categorical predictors; an empty cell falls back to all observed rows
+      fac <- names(object$x_df)[vapply(object$x_df, is.factor, logical(1))]
+      cell <- function(d) if (length(fac)) as.character(interaction(lapply(.model_predictors(d)[fac], as.character), drop = TRUE))
+      cobs <- cell(object$x_df); cnew <- cell(newdata)
+      lapply(seq_len(nrow(newdata)), function(i) {
+        pool <- if (length(fac)) which(cobs == cnew[i]) else integer(0)
+        if (length(pool)) pool else seq_along(object$y)
+      })
+    },
+    rf = {
+      # rows sharing a terminal node with the incomplete row, pooled over trees (with multiplicity)
+      nnew <- stats::predict(object$fit, data = .align_xlevels(object, newdata), type = "terminalNodes")$predictions
+      nnew <- matrix(nnew, ncol = ncol(object$nodes))
+      lapply(seq_len(nrow(nnew)), function(i) {
+        which(object$nodes == rep(nnew[i, ], each = nrow(object$nodes)), arr.ind = TRUE)[, 1]
+      })
+    },
+    cart = {
+      node <- stats::predict(object$fit, newdata = .align_xlevels(object, newdata))
+      lapply(node, function(s) which(object$leaf == s))
+    })
+}
+
+# The `donors` nearest observed rows, ties broken at random.
+.nearest_pools <- function(zobs, znew, donors) {
+  k <- min(donors, nrow(zobs))
+  lapply(seq_len(nrow(znew)), function(i) {
+    d <- colSums((t(zobs) - znew[i, ])^2)
+    order(d, stats::runif(length(d)))[seq_len(k)]
   })
-  if (is.null(dim(probs_pos))) probs_pos <- matrix(probs_pos, ncol = 1)
-  probs <- cbind(pmax(0, 1 - rowSums(probs_pos)), probs_pos)
-  probs <- t(apply(probs, 1, function(p) {
-    p <- pmax(p, 0)
-    if (!sum(p)) rep(1 / length(p), length(p)) else p / sum(p)
-  }))
-  apply(probs, 1, function(p) object$levels[sample(seq_along(object$levels), 1, prob = p)])
-}
-
-.predict_glmnet_imputer <- function(object, newdata) {
-  x_mat <- .model_matrix_align(newdata, object$x_cols)
-  if (object$task == "numeric") return(as.numeric(stats::predict(object$fit, newx = x_mat, s = "lambda.min")))
-  if (object$task == "binary") {
-    p <- as.numeric(stats::predict(object$fit, newx = x_mat, s = "lambda.min", type = "response"))
-    return(object$levels[1 + stats::rbinom(length(p), 1, pmin(pmax(p, 0), 1))])
-  }
-  cl <- stats::predict(object$fit, newx = x_mat, s = "lambda.min", type = "class")
-  as.character(cl)
-}
-
-.predict_fastgbm_imputer <- function(object, newdata) {
-  xnew <- .model_predictors(newdata)
-  if (object$task == "numeric") {
-    pred <- try(stats::predict(object$fit, xnew), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    return(as.numeric(pred))
-  }
-  if (object$task == "binary") {
-    pred <- try(stats::predict(object$fit, xnew, type = "response"), silent = TRUE)
-    if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-    pred <- pmin(pmax(as.numeric(pred), 0), 1)
-    return(object$levels[1 + stats::rbinom(length(pred), 1, pred)])
-  }
-  prob <- try(stats::predict(object$fit, xnew, type = "prob"), silent = TRUE)
-  if (inherits(prob, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  lev <- colnames(prob)
-  apply(prob, 1, function(p) lev[sample(seq_along(lev), 1, prob = p / sum(p))])
-}
-
-.predict_xgboost_imputer <- function(object, newdata) {
-  dnew <- xgboost::xgb.DMatrix(data = .model_matrix_align(newdata, object$x_cols))
-  pred <- try(stats::predict(object$fit, newdata = dnew), silent = TRUE)
-  if (inherits(pred, "try-error")) return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  if (object$task == "numeric") return(as.numeric(pred))
-  if (object$task == "binary") return(object$levels[1 + stats::rbinom(length(pred), 1, pmin(pmax(pred, 0), 1))])
-  if (length(pred) != nrow(newdata) * length(object$levels)) {
-    return(rep(.simple_fill_value(object$target), nrow(newdata)))
-  }
-  probs <- matrix(pred, ncol = length(object$levels), byrow = TRUE)
-  apply(probs, 1, function(p) object$levels[sample(seq_along(object$levels), 1, prob = p / sum(p))])
-}
-
-.predict_donor_imputer <- function(object, newdata) {
-  if (identical(object$method, "hotdeck")) return(.predict_hotdeck_imputer(object, newdata))
-  mats <- .paired_model_matrices(object$x_df, .model_predictors(newdata))
-  xobs <- mats$observed
-  xnew <- mats$new
-  if (!nrow(xnew)) return(object$y[0])
-  d <- as.matrix(stats::dist(rbind(xobs, xnew)))
-  d <- d[seq_len(nrow(xobs)), nrow(xobs) + seq_len(nrow(xnew)), drop = FALSE]
-  .donor_values(object$y, vapply(seq_len(ncol(d)), function(i) {
-    take <- order(d[, i])[seq_len(min(object$donors, nrow(xobs)))]
-    take[sample.int(length(take), 1)]
-  }, integer(1)))
 }
 
 .model_predictors <- function(x) {
   out <- as.data.frame(x, stringsAsFactors = FALSE)
   for (nm in names(out)) {
-    if (is.character(out[[nm]]) || is.logical(out[[nm]])) out[[nm]] <- factor(out[[nm]])
+    if (is.logical(out[[nm]])) out[[nm]] <- factor(out[[nm]], levels = c(FALSE, TRUE))
+    if (is.character(out[[nm]])) out[[nm]] <- factor(out[[nm]])
     if (inherits(out[[nm]], "Date")) out[[nm]] <- as.numeric(out[[nm]])
   }
   out
@@ -863,21 +872,21 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   nd
 }
 
+# Numeric design matrix with one indicator per factor level, so that the
+# columns do not depend on which levels (or which factor first) occur in a subset.
 .model_matrix <- function(x) {
   x <- .model_predictors(x)
-  if (!ncol(x)) return(matrix(0, nrow(x), 1))
-  keep <- vapply(x, function(v) !(is.factor(v) && nlevels(droplevels(v)) < 2), logical(1))
-  x <- x[keep]
+  x <- x[vapply(x, function(v) !is.factor(v) || nlevels(v) >= 2, logical(1))]
   if (!ncol(x)) return(matrix(0, nrow(x), 1, dimnames = list(NULL, "intercept")))
-  stats::model.matrix(~ . - 1, data = x)
+  fac <- names(x)[vapply(x, is.factor, logical(1))]
+  stats::model.matrix(~ . - 1, data = x, contrasts.arg = lapply(x[fac], stats::contrasts, contrasts = FALSE))
 }
 
-.model_matrix_align <- function(x, cols) {
-  mat <- try(.model_matrix(x), silent = TRUE)
-  if (inherits(mat, "try-error")) mat <- matrix(0, nrow(x), 0)
-  out <- matrix(0, nrow(x), length(cols), dimnames = list(NULL, cols))
-  common <- intersect(colnames(mat), cols)
-  if (length(common)) out[, common] <- mat[, common, drop = FALSE]
+.model_matrix_align <- function(object, newdata) {
+  mat <- .model_matrix(.align_xlevels(object, newdata))
+  out <- matrix(0, nrow(newdata), length(object$x_cols), dimnames = list(NULL, object$x_cols))
+  common <- intersect(colnames(mat), object$x_cols)
+  out[, common] <- mat[, common, drop = FALSE]
   out
 }
 
@@ -962,33 +971,6 @@ with.mimar_imputation <- function(data, expr, ...) {
   }
 }
 
-.predict_famd_imputer <- function(object, newdata) {
-  znew <- .famd_matrix(newdata, object$basis) %*% object$rotation
-  .nearest_donors(object$scores, znew, object$y, object$donors)
-}
-
-# Random hot deck within adjustment cells formed by the categorical
-# predictors; a cell without donors falls back to all observed rows.
-.predict_hotdeck_imputer <- function(object, newdata) {
-  fac <- names(object$x_df)[vapply(object$x_df, is.factor, logical(1))]
-  cell <- function(d) if (length(fac)) interaction(lapply(.model_predictors(d)[fac], as.character), drop = TRUE)
-  cobs <- as.character(cell(object$x_df)); cnew <- as.character(cell(newdata))
-  .donor_values(object$y, vapply(seq_len(nrow(newdata)), function(i) {
-    pool <- if (length(fac)) which(cobs == cnew[i]) else integer(0)
-    if (!length(pool)) pool <- seq_along(object$y)
-    pool[sample.int(length(pool), 1)]
-  }, integer(1)))
-}
-
-.nearest_donors <- function(zobs, znew, y, donors) {
-  k <- min(donors, nrow(zobs))
-  .donor_values(y, vapply(seq_len(nrow(znew)), function(i) {
-    d <- colSums((t(zobs) - znew[i, ])^2)
-    take <- order(d, stats::runif(length(d)))[seq_len(k)]
-    take[sample.int(k, 1)]
-  }, integer(1)))
-}
-
 # Random forest imputation of Doove, van Buuren and Dusseldorp (2014), as in
 # mice.impute.rf(): donors are the observed rows sharing a terminal node with
 # the incomplete row, pooled over trees, and one is drawn at random.
@@ -1002,15 +984,6 @@ with.mimar_imputation <- function(data, expr, ...) {
   structure(list(imputer = object, fit = fitted, nodes = nodes, y = y, target = target,
                  task = .target_task(target)),
             class = c("mimar_imputer_fit", "list"))
-}
-
-.predict_rf_imputer <- function(object, newdata) {
-  nnew <- stats::predict(object$fit, data = .model_predictors(newdata), type = "terminalNodes")$predictions
-  nnew <- matrix(nnew, ncol = ncol(object$nodes))
-  .donor_values(object$y, vapply(seq_len(nrow(nnew)), function(i) {
-    pool <- which(object$nodes == rep(nnew[i, ], each = nrow(object$nodes)), arr.ind = TRUE)[, 1]
-    pool[sample.int(length(pool), 1)]
-  }, integer(1)))
 }
 
 # CART imputation as in mice.impute.cart(): one tree; a numeric target is drawn
@@ -1032,19 +1005,6 @@ with.mimar_imputation <- function(data, expr, ...) {
             class = c("mimar_imputer_fit", "list"))
 }
 
-.predict_cart_imputer <- function(object, newdata) {
-  nd <- .model_predictors(newdata)
-  if (object$task != "numeric") {
-    p <- stats::predict(object$fit, newdata = nd, type = "prob")
-    return(apply(p, 1, function(s) colnames(p)[sample.int(ncol(p), 1, prob = s)]))
-  }
-  node <- stats::predict(object$fit, newdata = nd)
-  .donor_values(object$y, vapply(node, function(s) {
-    pool <- which(object$leaf == s)
-    pool[sample.int(length(pool), 1)]
-  }, integer(1)))
-}
-
 # Learners that predict a conditional mean for a numeric target; inside
 # impute() their predictions are turned into draws by predictive mean matching.
 .MATCH_METHODS <- c("ranger", "rpart", "svm", "glmnet", "fastgbm", "xgboost", "densemlp",
@@ -1058,19 +1018,20 @@ with.mimar_imputation <- function(data, expr, ...) {
   }, integer(1))]
 }
 
-# One imputation step as run by impute(): norm/pmm/spmm draw their parameters
-# from the posterior, other learners are fitted on a bootstrap of the observed
-# rows. For the learners in .MATCH_METHODS and a numeric target, the out-of-bag
+# One imputation step as run by impute(): norm/pmm/spmm/logreg/polyreg draw
+# their parameters from the posterior, other learners are fitted on a bootstrap
+# of the observed rows. For the learners in .MATCH_METHODS and a numeric target, the out-of-bag
 # rows (scored by the bootstrap fit) are the donor pool, so imputations carry
 # residual noise instead of being conditional means (as in mixgb).
 .fit_step <- function(learner, method, xc, y, obs, predictors, target, variable, donors) {
-  if (method %in% c("norm", "pmm", "spmm")) {
+  if (method %in% c("norm", "pmm", "spmm", "logreg", "polyreg")) {
     return(fitimputer(learner, x = xc[obs, predictors, drop = FALSE], y = y[obs], target = target,
                       variable = variable, donors = donors))
   }
   boot <- obs[sample.int(length(obs), replace = TRUE)]
-  fitted <- fitimputer(learner, x = xc[boot, predictors, drop = FALSE], y = y[boot], target = target,
-                       variable = variable, donors = donors)
+  id <- if (method %in% c("superlearner", "sl")) list(id = boot)
+  fitted <- do.call(fitimputer, c(list(learner, x = xc[boot, predictors, drop = FALSE], y = y[boot],
+                                       target = target, variable = variable, donors = donors), id))
   if (!method %in% .MATCH_METHODS || .target_task(target) != "numeric" || !is.null(fitted$value)) {
     return(fitted)
   }

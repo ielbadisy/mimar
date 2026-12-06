@@ -61,10 +61,14 @@ draw, then imputes by predictive mean matching with type-1 matching:
 observed rows are scored with \eqn{\hat\beta}, missing rows with
 \eqn{\dot\beta}, and one donor is sampled at random from the
 \code{donors} closest observed rows.
-\item \code{"logreg"} fits a binomial GLM and draws classes from fitted
-Bernoulli probabilities.
-\item \code{"polyreg"} fits one-vs-rest binomial GLMs and samples classes from
-normalized class probabilities.
+\item \code{"logreg"} fits a binomial GLM, draws its coefficients from
+\eqn{N(\hat\beta, \hat V)} (as \code{mice.impute.logreg()}) and draws classes
+from the resulting Bernoulli probabilities, so that \code{predict()} is a
+proper draw, as for \code{"norm"} and \code{"pmm"}.
+\item \code{"polyreg"} fits one-vs-rest binomial GLMs (not a multinomial
+model), draws the coefficients of each in the same way and samples
+classes from the normalized class probabilities. Ordered factors are
+imputed as unordered.
 \item \code{"cart"} grows one \code{rpart} tree (\code{minbucket = 5}, \code{cp = 1e-4}) and,
 for a numeric target, draws one observed value among the rows in the
 terminal node of the incomplete row; for a categorical target it draws a
@@ -77,7 +81,31 @@ pooled over trees (Doove, van Buuren and Dusseldorp, 2014).
 does the same in the space of the first \code{ncp} FAMD components;
 \code{"hotdeck"} draws a random observed value within the cell formed by the
 categorical predictors.
-\item \code{"bart"} imputes a posterior predictive draw for numeric targets.
+\item \code{"bart"} imputes a posterior predictive draw for numeric targets
+(one random posterior iteration plus its residual noise); for a
+categorical target it draws a class from the probabilities of one random
+posterior iteration of \code{pbart()} (one fit per class, renormalised).
+\item \code{"superlearner"} (alias \code{"sl"}) cross-validates every imputer of
+\code{library} (default \code{c("pmm", "knn", "rpart")}) on its point predictions,
+the conditional mean for a numeric target and the class probabilities for
+a categorical one (squared error or Brier score), never on its random
+draws. The out-of-fold predictions are combined by non-negative least
+squares, normalised to sum to one (\code{metalearner = "nnls"}, the
+SuperLearner default); \code{"inverse_loss"}, \code{"best"} and \code{"equal"} weights
+are also available. Folds are assigned by \code{id} (inside \code{\link[=impute]{impute()}} the
+original row of each bootstrap copy), so copies of a row never fall in
+both training and validation folds. A numeric target is imputed from the
+weighted conditional mean, a categorical one by a draw from the weighted
+class probabilities.
+\item For a categorical target, every learner draws the imputed class from
+its predicted class probabilities (\code{rpart} and \code{cart} leaf proportions,
+Platt probabilities for \code{"svm"}, posterior probabilities for
+\code{"nbayes"}, \code{"glmnet"}, \code{"ranger"}, \code{"fastgbm"}, \code{"xgboost"},
+\code{"densemlp"}); none imputes the modal class.
+\item \code{"nbayes"} on a numeric target cuts it into at most five quantile
+bins, draws a bin from its posterior probabilities and then an observed
+value within the bin, so extreme values are only imputed from the
+extreme bins.
 \item For numeric targets, \code{"ranger"}, \code{"rpart"}, \code{"svm"}, \code{"glmnet"},
 \code{"fastgbm"}, \code{"xgboost"}, \code{"densemlp"} and \code{"superlearner"} predict a
 conditional mean. \code{predict()} on a \code{fitimputer()} fit returns that mean;
