@@ -40,7 +40,10 @@ print.mimar_imputation <- function(x, ...) {
     skip <- vars[vm[vars] %in% ""]
     if (is.null(x$variable_methods)) skip <- character()
     vars <- setdiff(vars, skip)
-    cat("Variables imputed:", paste0(vars, if (!is.null(x$variable_methods)) paste0(" (", vm[vars], ")"),
+    # name the requested imputer when type compatibility replaced it (e.g. mean on a factor)
+    req <- vapply(vars, function(v) x$imputer_specs[[v]]$method %||% vm[[v]], character(1))
+    lab <- ifelse(req == vm[vars], vm[vars], paste0(vm[vars], ", for ", req))
+    cat("Variables imputed:", paste0(vars, if (!is.null(x$variable_methods)) paste0(" (", lab, ")"),
                                      collapse = ", "), "\n")
     if (length(skip)) cat("Not imputed:", paste(skip, collapse = ", "), "\n")
   } else {

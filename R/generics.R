@@ -106,6 +106,29 @@ ampute <- function(x, ...) UseMethod("ampute")
 #' Each chain starts from random draws of the observed values (`init`), and
 #' [rhat()] measures convergence on the stored trace.
 #' Use `imputerregistry()` to inspect target-type compatibility.
+#'
+#' Type compatibility replaces a requested imputer that does not fit the
+#' variable type: `"mean"`, `"median"`, `"norm"`, `"pmm"` and `"spmm"` on a
+#' factor, character or logical variable become `"logreg"` (two levels) or
+#' `"polyreg"` (more levels); `"mode"` on a numeric variable becomes
+#' `"median"`; `"logreg"`/`"polyreg"` on a numeric variable become `"pmm"`,
+#' and swap with each other by the number of levels. The method run is stored
+#' in `variable_methods`, and `print()` names the requested imputer next to it
+#' (e.g. `sex (logreg, for mean)`).
+#'
+#' The constant imputers `"mean"`, `"median"`, `"mode"` and `"naive"`
+#' (median for numeric, mode for categorical variables) are computed on all
+#' observed values of the variable, without bootstrap, so all `m` imputations
+#' carry the same values (as `mice.impute.mean()`); they are single
+#' imputation methods and `stochastic` is `FALSE` when only they are used.
+#' The other learners are fitted on a bootstrap sample of the observed rows,
+#' except `"norm"`, `"pmm"` and `"spmm"`, which draw their parameters from the
+#' posterior.
+#'
+#' `"spmm"` is single-step predictive mean matching: a variable imputed by
+#' `"spmm"` is updated in the first iteration only. When every imputed
+#' variable uses `"spmm"`, `maxit` is set to 1 (stored in the result), so the
+#' trace has one row per variable and imputation.
 #' Learner-backed methods are supervised stochastic update rules inside the
 #' chained workflow; inspect diagnostics and downstream sensitivity rather than
 #' treating any single learner as a guarantee of proper uncertainty

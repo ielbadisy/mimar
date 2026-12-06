@@ -22,7 +22,7 @@ test_that("predict() imputes new rows from the training imputation only", {
   expect_error(predict(imp, test[, -1]), "lacks training column")
 })
 
-test_that("predict() with the mean imputer returns a bootstrap mean of training rows", {
+test_that("predict() with the mean imputer returns the mean of the observed training rows", {
   train <- airquality[1:120, ]
   test <- airquality[121:153, ]
   imp <- impute(train, m = 2, imputer = "mean", seed = 1, progress = FALSE)
@@ -30,8 +30,8 @@ test_that("predict() with the mean imputer returns a bootstrap mean of training 
   v <- unique(pt$Ozone[is.na(test$Ozone)])
   o <- train$Ozone[!is.na(train$Ozone)]
   expect_length(v, 1L)
-  # parameter uncertainty: mean of a bootstrap resample of observed rows
-  expect_lt(abs(v - mean(o)), 4 * sd(o) / sqrt(length(o)))
+  # constant imputers use all observed values, no bootstrap
+  expect_equal(v, mean(o))
 })
 
 test_that("predict() for a variable complete in training but missing in new rows", {
