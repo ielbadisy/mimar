@@ -103,6 +103,8 @@ ampute <- function(x, ...) UseMethod("ampute")
 #' `passive` defines variables as functions of others, recomputed in the
 #' chain (passive imputation).
 #' `where` selects the cells to impute, so observed cells can be overimputed.
+#' Each chain starts from random draws of the observed values (`init`), and
+#' [rhat()] measures convergence on the stored trace.
 #' Use `imputerregistry()` to inspect target-type compatibility.
 #' Learner-backed methods are supervised stochastic update rules inside the
 #' chained workflow; inspect diagnostics and downstream sensitivity rather than

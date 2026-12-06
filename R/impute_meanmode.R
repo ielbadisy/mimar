@@ -1,17 +1,12 @@
-.impute_meanmode <- function(x, m = 5, seed = NULL, ...) {
-  if (!is.null(seed)) set.seed(seed)
-  completed <- x
-  variable_methods <- stats::setNames(rep("none", ncol(x)), names(x))
-  for (nm in names(completed)) {
-    if (!any(is.na(completed[[nm]]))) next
-    if (!.supported_variable(completed[[nm]])) {
-      warning("Variable '", nm, "' has unsupported type and was left unchanged.", call. = FALSE)
-      next
-    }
-    val <- .simple_fill_value(completed[[nm]])
-    completed[[nm]] <- .fill_missing_vector(completed[[nm]], val)
-    variable_methods[[nm]] <- if (is.numeric(x[[nm]]) || is.integer(x[[nm]]) || inherits(x[[nm]], "Date")) "median" else "mode"
+# Starting values of the cells to impute `wh` (named list of logical vectors):
+# random draws of the observed values of each variable ("random", as mice,
+# dispersed across chains) or its median / mode ("meanmode", common to all).
+.start_values <- function(x, wh, init = "random") {
+  for (v in names(wh)) {
+    obs <- x[[v]][!is.na(x[[v]])]
+    if (!any(wh[[v]]) || !length(obs)) next
+    x[[v]][wh[[v]]] <- if (init == "random") obs[sample.int(length(obs), sum(wh[[v]]), replace = TRUE)] else
+      .simple_fill_value(x[[v]])
   }
-  list(imputations = rep(list(completed), m), variable_methods = variable_methods,
-       diagnostics = list(strategy = "median_mode"), stochastic = FALSE)
+  x
 }
