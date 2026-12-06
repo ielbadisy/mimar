@@ -32,6 +32,7 @@ impute(
   visit = NULL,
   passive = NULL,
   where = NULL,
+  init = c("random", "meanmode"),
   ...
 )
 
@@ -49,6 +50,7 @@ impute(
   visit = NULL,
   passive = NULL,
   where = NULL,
+  init = c("random", "meanmode"),
   ...
 )
 }
@@ -118,6 +120,12 @@ from (\code{bmi} does not predict \code{wt} or \code{ht}) but predicts the other
 mice, their observed values still train the imputation models and are
 replaced in the completed data. Missing cells set to \code{FALSE} stay
 missing, and their variable is then not used as a predictor.}
+
+\item{init}{Starting values of the cells to impute. \code{"random"} (default)
+starts each chain from random draws of the observed values of each
+variable, as mice, so chains start apart and R-hat (\code{\link[=rhat]{rhat()}}) can detect
+non-convergence; \code{"meanmode"} starts every chain from the median (numeric)
+or mode (categorical), the behaviour of mimar before 1.6.}
 }
 \value{
 A \code{mimar_imputation} object.
@@ -154,6 +162,8 @@ within an iteration (default: incomplete variables in column order).
 \code{passive} defines variables as functions of others, recomputed in the
 chain (passive imputation).
 \code{where} selects the cells to impute, so observed cells can be overimputed.
+Each chain starts from random draws of the observed values (\code{init}), and
+\code{\link[=rhat]{rhat()}} measures convergence on the stored trace.
 Use \code{imputerregistry()} to inspect target-type compatibility.
 Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than
