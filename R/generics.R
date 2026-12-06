@@ -27,12 +27,30 @@ describe <- function(x, ...) UseMethod("describe")
 #' For each target variable \eqn{X_j}, observed cells are removed by drawing
 #' \deqn{A_{ij} \sim \mathrm{Bernoulli}(p_i)}
 #' and setting \eqn{X_{ij}} to missing when \eqn{A_{ij}=1}. For MCAR,
-#' \eqn{p_i = \pi}, where \eqn{\pi} is `prop`. For MAR, probabilities are based
-#' on observed `by` variables through a standardized score \eqn{s_i}:
-#' \deqn{p_i = \mathrm{logit}^{-1}(\alpha + s_i),}
-#' with \eqn{\alpha} calibrated so that the average probability is `prop`. For
-#' MNAR, \eqn{s_i} is derived from the target variable itself; `direction`
-#' selects high values, low values, or both tails for numeric targets.
+#' \eqn{p_i = \pi}, where \eqn{\pi} is `prop`. For MAR and MNAR,
+#' probabilities follow a logistic model on a standardised score \eqn{s_i}:
+#' \deqn{p_i = \mathrm{logit}^{-1}(\alpha + \beta s_i),}
+#' where \eqn{\beta} is `strength` (default 1) and \eqn{\alpha} is calibrated
+#' so that the average probability is `prop`. Larger \eqn{\beta} makes
+#' missingness depend more strongly on the score; \eqn{\beta = 0} gives MCAR.
+#'
+#' For MAR, \eqn{s_i} is built from the `by` variables: each is standardised
+#' (factors through their integer codes, missing values set to the median), the
+#' row mean is taken, and `direction` maps it to \eqn{s_i} (`"right"`: the mean
+#' itself, so high values are more often missing; `"left"`: its negative;
+#' `"both"`: its absolute value). The default for MAR is `"right"`.
+#'
+#' For MNAR, \eqn{s_i} is derived from the target variable itself. Numeric
+#' targets are standardised and `direction` selects high values, low values, or
+#' both tails (default `"both"`). Factor targets use minus the frequency of the
+#' level, standardised, so rarer levels are more often missing; `direction` does
+#' not apply to them.
+#'
+#' The design resembles the logistic mechanisms of `mice::ampute()` (types
+#' `"RIGHT"`, `"LEFT"` and `"TAIL"` match `direction`), but `ampute()` removes
+#' cells variable by variable, independently given the scores, rather than
+#' assigning whole missing-data patterns, and calibrates the intercept instead
+#' of using fixed shifts.
 #'
 #' @param x A data frame.
 #' @param ... Passed to methods.
