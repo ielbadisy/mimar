@@ -145,7 +145,7 @@ plot.mimar_imputation <- function(x, type = c("imputed", "missing", "density", "
 #' Plot recovery errors of an evaluated imputation
 #'
 #' Bars of the recovery error per variable: the normalized RMSE (RMSE divided by the SD of the true
-#' values, comparable across variables) or the raw RMSE for numeric variables, and the proportion of
+#' values in the scored cells, see [assess()]) or the raw RMSE for numeric variables, and the proportion of
 #' falsely classified cells (PFC) for categorical ones.
 #'
 #' @param x A `mimar_evaluation` object from [assess()] with known truth.

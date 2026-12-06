@@ -1,5 +1,6 @@
 #' @export
-assess.mimar_imputation <- function(x, truth = NULL, ...) {
+assess.mimar_imputation <- function(x, truth = NULL, nrmse = c("scored", "column"), ...) {
+  nrmse <- match.arg(nrmse)
   mask <- x$mask_added %||% if (!is.null(x$amputation)) x$amputation$mask_added else NULL
   if (inherits(truth, "mimar_amputation")) {
     mask <- mask %||% truth$mask_added
@@ -60,7 +61,8 @@ assess.mimar_imputation <- function(x, truth = NULL, ...) {
         if (!length(tr)) return(NULL)
         if (is.numeric(tr) || is.integer(tr) || inherits(tr, "Date")) {
           err <- as.numeric(pr) - as.numeric(tr)
-          sd_true <- stats::sd(as.numeric(truth[[nm]]), na.rm = TRUE)
+          # missForest::nrmse scales by the variance of the true values in the scored cells
+          sd_true <- stats::sd(if (nrmse == "scored") as.numeric(tr) else as.numeric(truth[[nm]]), na.rm = TRUE)
           data.frame(imputation = mi, variable = nm, type = "numeric",
                      nrmse = if (is.finite(sd_true) && sd_true > 0) sqrt(mean(err^2)) / sd_true else NA_real_,
                      pfc = NA_real_,
