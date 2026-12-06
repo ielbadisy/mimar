@@ -43,6 +43,13 @@
        visit = .visit_sequence(visit, x, targets))
 }
 
+# mice-style 0/1 matrix (row = target, column = predictor) of a predictor list
+.pred_matrix <- function(vars, pred) {
+  pm <- matrix(0L, length(vars), length(vars), dimnames = list(vars, vars))
+  for (nm in names(pred)) pm[nm, pred[[nm]]] <- 1L
+  pm
+}
+
 .as_spec <- function(s, args = list()) {
   if (inherits(s, "mimar_imputer")) {
     if (length(args)) s$args <- utils::modifyList(s$args %||% list(), args)

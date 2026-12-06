@@ -85,3 +85,12 @@ test_that("predict() reuses per-variable imputers, predictors and visit", {
   mis <- is.na(d$y[201:300])
   expect_lt(abs(coef(lm(y ~ x1, cd[mis, ]))[2]), 1.5)
 })
+
+test_that("the imputation stores a mice-style predictor matrix", {
+  skip_if_not_installed("mice")
+  d <- mice::nhanes2
+  imp <- impute(d, m = 1, maxit = 1, seed = 1, progress = FALSE, predictors = list(bmi = "age"))
+  mi <- mice::mice(d, m = 1, maxit = 0, printFlag = FALSE)
+  pm <- mi$predictorMatrix; pm["bmi", ] <- 0; pm["bmi", "age"] <- 1; pm["age", ] <- 0
+  expect_equal(imp$predictor_matrix, pm * 1L)
+})
