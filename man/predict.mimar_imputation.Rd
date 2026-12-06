@@ -37,6 +37,18 @@ the fitted models are never updated with the new rows, so no information
 flows from the test set into the imputation models (as with the \code{ignore}
 argument of \code{mice::mice()}).
 }
+\details{
+The per-variable imputers, predictor sets and visit sequence of the
+training imputation are reused. A variable complete in training but
+missing in \code{newdata} gets the imputer of the training call (the default
+for its type under a per-variable specification) and all usable
+predictors. Variables left unimputed in training (\code{""}) stay missing.
+
+Not available for \code{imputer = "missknn"}: missknn imputes the whole table in
+one shot and keeps no per-variable model, so new rows cannot be imputed
+from the fixed training data; stack the new rows with the training data
+and impute them together instead.
+}
 \examples{
 train <- airquality[1:120, ]
 test <- airquality[121:153, ]

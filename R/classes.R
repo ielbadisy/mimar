@@ -36,7 +36,13 @@ print.mimar_imputation <- function(x, ...) {
       " stochastic:", x$stochastic, "\n")
   cat("Missing cells imputed:", overview$total_imputed, "/", overview$total_missing_before, "\n")
   if (length(vars)) {
-    cat("Variables imputed:", paste(vars, collapse = ", "), "\n")
+    vm <- x$variable_methods[vars] %||% stats::setNames(rep("", length(vars)), vars)
+    skip <- vars[vm[vars] %in% ""]
+    if (is.null(x$variable_methods)) skip <- character()
+    vars <- setdiff(vars, skip)
+    cat("Variables imputed:", paste0(vars, if (!is.null(x$variable_methods)) paste0(" (", vm[vars], ")"),
+                                     collapse = ", "), "\n")
+    if (length(skip)) cat("Not imputed:", paste(skip, collapse = ", "), "\n")
   } else {
     cat("Variables imputed: none\n")
   }

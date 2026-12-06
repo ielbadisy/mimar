@@ -1,8 +1,15 @@
 #' @describeIn impute Impute a data frame.
 #' @param m Number of completed data sets to generate.
-#' @param imputer Imputer name or a `mimar_imputer` specification. Any name
-#'   returned by `imputerregistry()` can be supplied to use that imputer for
-#'   all incomplete variables it supports.
+#' @param imputer Imputer name, a `mimar_imputer` specification, or a
+#'   per-variable specification (as the `method` argument of `mice::mice()`): a
+#'   named character vector or list mapping variables to imputer names or
+#'   `mimar_imputer` objects, or an unnamed vector with one entry per column.
+#'   `""` leaves a variable unimputed. Incomplete variables not named get the
+#'   default (`"pmm"` for numeric, `"logreg"` for binary, `"polyreg"` for other
+#'   categorical variables). Any name returned by `imputerregistry()` can be
+#'   used. In a per-variable specification, hyperparameters in `...` reach the
+#'   learner-backed imputers only; give `imputer(name, ...)` objects in a list
+#'   for per-variable hyperparameters.
 #' @param maxit Number of chained-equation iterations.
 #' @param seed Optional random seed.
 #' @param donors Number of donor candidates used by donor-based imputers.
@@ -15,35 +22,47 @@
 #'   over completed datasets via `functionals::fmap()`. The default runs
 #'   silently unless the session is interactive and `verbose = FALSE`. Has no
 #'   effect when `imputer = "missknn"`.
+#' @param predictors Which variables enter the imputation model of each
+#'   variable, as the `predictorMatrix` of `mice::mice()`: a square 0/1 matrix
+#'   with one row (target) and one column (predictor) per column of `x`, or a
+#'   named list mapping a target to its predictor names. The default, `NULL`,
+#'   uses all other columns. The diagonal is ignored. Incomplete variables that
+#'   are not imputed (`""` in `imputer`) are never used as predictors, since
+#'   their cells stay missing.
+#' @param visit Visit sequence: the order in which the imputed variables are
+#'   updated within each iteration, as names or column indices (repeats
+#'   allowed). The default, `NULL` (or `"roman"`), visits the incomplete
+#'   variables in column order; `"monotone"` visits them by increasing number
+#'   of missing values. As in mice, an imputed variable left out of `visit`
+#'   keeps its starting values.
 #' @export
 impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
                               donors = 5, ncore = 1, verbose = FALSE,
-                              progress = interactive() && !verbose, ...) {
+                              progress = interactive() && !verbose,
+                              predictors = NULL, visit = NULL, ...) {
   .check_data_frame(x)
   x <- as.data.frame(x)
   if (!is.numeric(m) || length(m) != 1 || m < 1) .mimar_stop("`m` must be a positive integer.")
   m <- as.integer(m)
-  imputer_fun <- get("imputer", mode = "function")
   fit_args <- list(...)
-  if (inherits(imputer, "mimar_imputer")) {
-    imputer_spec <- imputer
-    if (length(fit_args)) {
-      imputer_spec$args <- utils::modifyList(imputer_spec$args, fit_args)
-    }
+  if (inherits(imputer, "mimar_imputer") && identical(imputer$method, "missknn") ||
+      identical(imputer, "missknn")) {
+    spec <- .as_spec(imputer, fit_args)
+    plan <- list(spec = spec, specs = stats::setNames(rep(list(spec), ncol(x)), names(x)))
+    res <- .impute_missknn(x, m = m, seed = seed, donors = donors, imputer_spec = spec, verbose = verbose)
   } else {
-    imputer_name <- as.character(imputer)[1]
-    imputer_spec <- do.call(imputer_fun, c(list(imputer_name), fit_args))
+    plan <- .chained_plan(x, imputer, fit_args, predictors, visit)
+    res <- .impute_chained(x, m = m, maxit = maxit, seed = seed, plan = plan, donors = donors,
+                           ncore = ncore, verbose = verbose, progress = progress)
   }
-  res <- .impute_chained(x, m = m, maxit = maxit, seed = seed,
-                         method = imputer_spec$method,
-                         imputer_spec = imputer_spec,
-                         donors = donors, ncore = ncore,
-                         verbose = verbose, progress = progress)
   imputations <- lapply(res$imputations, .as_dt)
   first <- imputations[[1]]
   out <- list(imputations = imputations, data = first,
               call = match.call(), data_original = .as_dt(x),
-              m = m, imputer = imputer_spec$method, imputer_spec = imputer_spec,
+              m = m, imputer = res$diagnostics$imputer,
+              imputer_spec = plan$spec %||% if (length(plan$specs)) plan$specs[[1]],
+              imputer_specs = plan$specs, predictors = plan$pred,
+              predictor_matrix = .pred_matrix(names(x), plan$pred), visit = plan$visit,
               maxit = maxit, seed = seed,
               donors = as.integer(donors),
               ncore = as.integer(ncore),
@@ -60,10 +79,12 @@ impute.data.frame <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
 #' @export
 impute.mimar_amputation <- function(x, m = 5, imputer = "pmm", maxit = 5, seed = NULL,
                                     donors = 5, ncore = 1, verbose = FALSE,
-                                    progress = interactive() && !verbose, ...) {
+                                    progress = interactive() && !verbose,
+                                    predictors = NULL, visit = NULL, ...) {
   out <- impute.data.frame(x$data, m = m, imputer = imputer, maxit = maxit,
                            seed = seed, donors = donors, ncore = ncore,
-                           verbose = verbose, progress = progress, ...)
+                           verbose = verbose, progress = progress,
+                           predictors = predictors, visit = visit, ...)
   out$truth <- x$data_original
   out$amputation <- x
   out$mask_added <- x$mask_added

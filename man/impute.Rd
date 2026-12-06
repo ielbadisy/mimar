@@ -28,6 +28,8 @@ impute(
   ncore = 1,
   verbose = FALSE,
   progress = interactive() && !verbose,
+  predictors = NULL,
+  visit = NULL,
   ...
 )
 
@@ -41,6 +43,8 @@ impute(
   ncore = 1,
   verbose = FALSE,
   progress = interactive() && !verbose,
+  predictors = NULL,
+  visit = NULL,
   ...
 )
 }
@@ -49,9 +53,16 @@ impute(
 
 \item{m}{Number of completed data sets to generate.}
 
-\item{imputer}{Imputer name or a \code{mimar_imputer} specification. Any name
-returned by \code{imputerregistry()} can be supplied to use that imputer for
-all incomplete variables it supports.}
+\item{imputer}{Imputer name, a \code{mimar_imputer} specification, or a
+per-variable specification (as the \code{method} argument of \code{mice::mice()}): a
+named character vector or list mapping variables to imputer names or
+\code{mimar_imputer} objects, or an unnamed vector with one entry per column.
+\code{""} leaves a variable unimputed. Incomplete variables not named get the
+default (\code{"pmm"} for numeric, \code{"logreg"} for binary, \code{"polyreg"} for other
+categorical variables). Any name returned by \code{imputerregistry()} can be
+used. In a per-variable specification, hyperparameters in \code{...} reach the
+learner-backed imputers only; give \code{imputer(name, ...)} objects in a list
+for per-variable hyperparameters.}
 
 \item{maxit}{Number of chained-equation iterations.}
 
@@ -72,6 +83,21 @@ chained-imputation workflow. The default, \code{FALSE}, runs silently.}
 over completed datasets via \code{functionals::fmap()}. The default runs
 silently unless the session is interactive and \code{verbose = FALSE}. Has no
 effect when \code{imputer = "missknn"}.}
+
+\item{predictors}{Which variables enter the imputation model of each
+variable, as the \code{predictorMatrix} of \code{mice::mice()}: a square 0/1 matrix
+with one row (target) and one column (predictor) per column of \code{x}, or a
+named list mapping a target to its predictor names. The default, \code{NULL},
+uses all other columns. The diagonal is ignored. Incomplete variables that
+are not imputed (\code{""} in \code{imputer}) are never used as predictors, since
+their cells stay missing.}
+
+\item{visit}{Visit sequence: the order in which the imputed variables are
+updated within each iteration, as names or column indices (repeats
+allowed). The default, \code{NULL} (or \code{"roman"}), visits the incomplete
+variables in column order; \code{"monotone"} visits them by increasing number
+of missing values. As in mice, an imputed variable left out of \code{visit}
+keeps its starting values.}
 }
 \value{
 A \code{mimar_imputation} object.
@@ -100,7 +126,11 @@ repeated across incomplete variables for \code{maxit} iterations and across
 learner-agnostic: each imputer is constructed with \code{imputer()}, trained with
 \code{fitimputer()}, and used through \code{predict()}.
 
-Each requested imputer is applied to all incomplete variables it supports.
+A single imputer is applied to all incomplete variables it supports; a
+named vector or list sets one imputer per variable (as \code{method} in
+\code{mice::mice()}), \code{predictors} restricts the imputation model of each
+variable (as \code{predictorMatrix}), and \code{visit} sets the order of the updates
+within an iteration (default: incomplete variables in column order).
 Use \code{imputerregistry()} to inspect target-type compatibility.
 Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than

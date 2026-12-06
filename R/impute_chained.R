@@ -1,7 +1,106 @@
-.impute_chained <- function(x, m = 5, maxit = 5, seed = NULL, method = NULL,
-                            imputer_spec = NULL, donors = 5, ncore = 1,
+# Resolve the `imputer`, `predictors` and `visit` arguments of impute() into a
+# per-variable plan: `specs` (user-level mimar_imputer per imputed variable),
+# `methods` (the method actually run, after type compatibility), `pred`
+# (predictor names per variable) and `visit` (visit sequence).
+.chained_plan <- function(x, imputer = "pmm", fit_args = list(), predictors = NULL, visit = NULL) {
+  vars <- names(x)
+  incomplete <- vars[colSums(is.na(x)) > 0]
+  single <- inherits(imputer, "mimar_imputer") || (length(imputer) == 1 && is.null(names(imputer)))
+  specs <- list(); spec <- NULL
+  if (single) {
+    spec <- .as_spec(imputer, fit_args)
+    specs[incomplete] <- list(spec)
+  } else {
+    if (is.null(names(imputer))) {
+      if (length(imputer) != length(vars)) {
+        .mimar_stop("An unnamed `imputer` vector must have one entry per column of `x`.")
+      }
+      names(imputer) <- vars
+    }
+    bad <- setdiff(names(imputer), vars)
+    if (length(bad)) .mimar_stop("`imputer` names not in the data: ", paste(bad, collapse = ", "), ".")
+    for (nm in incomplete) {
+      s <- if (nm %in% names(imputer)) imputer[[nm]] else .chained_method_for(x[[nm]])
+      if (identical(s, "")) next
+      s <- .as_spec(s, if (is.character(s)) fit_args[.tunable(s)])
+      if (identical(s$method, "missknn")) {
+        .mimar_stop("'missknn' imputes the whole table; use it as the single `imputer`.")
+      }
+      specs[[nm]] <- s
+    }
+  }
+  methods <- stats::setNames(rep("none", length(vars)), vars)
+  methods[incomplete] <- ""
+  for (nm in names(specs)) methods[[nm]] <- .compatible_imputer_method(specs[[nm]]$method, x[[nm]])
+  targets <- names(specs)
+  # Incomplete variables left unimputed keep NA cells and cannot be predictors
+  # (mice keeps them and leaves the affected rows unimputed).
+  usable <- setdiff(vars, setdiff(incomplete, targets))
+  pred <- lapply(stats::setNames(nm = targets), function(nm) {
+    intersect(setdiff(.predictor_set(predictors, nm, vars), nm), usable)
+  })
+  list(specs = specs, spec = spec, methods = methods, pred = pred,
+       visit = .visit_sequence(visit, x, targets))
+}
+
+# mice-style 0/1 matrix (row = target, column = predictor) of a predictor list
+.pred_matrix <- function(vars, pred) {
+  pm <- matrix(0L, length(vars), length(vars), dimnames = list(vars, vars))
+  for (nm in names(pred)) pm[nm, pred[[nm]]] <- 1L
+  pm
+}
+
+.as_spec <- function(s, args = list()) {
+  if (inherits(s, "mimar_imputer")) {
+    if (length(args)) s$args <- utils::modifyList(s$args %||% list(), args)
+    return(s)
+  }
+  do.call(imputer, c(list(as.character(s)[1]), args))
+}
+
+.tunable <- function(method) {
+  method %in% c("rf", "ranger", "cart", "rpart", "nbayes", "svm", "bart", "glmnet", "fastgbm",
+                "xgboost", "famd", "superlearner", "sl", "densemlp")
+}
+
+.predictor_set <- function(predictors, nm, vars) {
+  if (is.null(predictors)) return(vars)
+  if (is.matrix(predictors) || is.data.frame(predictors)) {
+    p <- as.matrix(predictors)
+    if (!identical(dim(p), rep(length(vars), 2))) {
+      .mimar_stop("`predictors` must be a square matrix with one row and column per column of `x`.")
+    }
+    dimnames(p) <- list(rownames(p) %||% vars, colnames(p) %||% vars)
+    if (!setequal(rownames(p), vars) || !setequal(colnames(p), vars)) {
+      .mimar_stop("`predictors` row and column names must be the column names of `x`.")
+    }
+    return(colnames(p)[p[nm, ] != 0])
+  }
+  if (!is.list(predictors) || is.null(names(predictors))) {
+    .mimar_stop("`predictors` must be a 0/1 matrix or a named list of predictor names.")
+  }
+  bad <- setdiff(c(names(predictors), unlist(predictors)), vars)
+  if (length(bad)) {
+    .mimar_stop("`predictors` refers to unknown variable(s): ", paste(bad, collapse = ", "), ".")
+  }
+  if (nm %in% names(predictors)) as.character(predictors[[nm]]) else vars
+}
+
+.visit_sequence <- function(visit, x, targets) {
+  if (is.null(visit) || identical(visit, "roman")) return(targets)
+  if (identical(visit, "monotone")) {
+    return(targets[order(colSums(is.na(x[targets])))])
+  }
+  if (is.numeric(visit)) visit <- names(x)[visit]
+  bad <- setdiff(visit, names(x))
+  if (length(bad) || anyNA(visit)) {
+    .mimar_stop("`visit` refers to unknown variable(s): ", paste(bad, collapse = ", "), ".")
+  }
+  visit[visit %in% targets]
+}
+
+.impute_chained <- function(x, m = 5, maxit = 5, seed = NULL, plan, donors = 5, ncore = 1,
                             verbose = FALSE, progress = FALSE) {
-  method <- method %||% "pmm"
   if (!is.numeric(maxit) || length(maxit) != 1 || maxit < 0) {
     .mimar_stop("`maxit` must be a non-negative integer.")
   }
@@ -20,22 +119,12 @@
     .mimar_stop("`donors` must be a positive integer.")
   }
   donors <- as.integer(donors)
-  if (identical(method, "missknn")) {
-    if (is.null(imputer_spec)) imputer_spec <- do.call(imputer, list(method))
-    return(.impute_missknn(x, m = m, seed = seed, donors = donors,
-                           imputer_spec = imputer_spec, verbose = verbose))
-  }
   init <- .impute_meanmode(x, m = 1, seed = seed)$imputations[[1]]
   missing_vars <- names(x)[colSums(is.na(x)) > 0]
-  variable_methods <- stats::setNames(rep("none", ncol(x)), names(x))
-  if (length(missing_vars)) {
-    variable_methods[missing_vars] <- vapply(missing_vars, function(nm) {
-      .chained_method_for(x[[nm]], method = method, variable = nm)
-    }, character(1))
-  }
-  if (is.null(imputer_spec)) {
-    imputer_spec <- do.call(imputer, list(method))
-  }
+  init[setdiff(missing_vars, names(plan$specs))] <- x[setdiff(missing_vars, names(plan$specs))]
+  missing_vars <- names(x)[colSums(is.na(x)) > 0]
+  variable_methods <- plan$methods
+  label <- .plan_label(plan)
   missing_cells <- sum(is.na(x))
   if (verbose) {
     .mimar_progress("Starting chained imputation.")
@@ -46,7 +135,7 @@
     ))
     .mimar_progress(sprintf(
       "Plan: m = %s completed dataset%s, maxit = %s iteration%s, imputer = %s, ncore = %s.",
-      m, .plural_s(m), maxit, .plural_s(maxit), method, ncore
+      m, .plural_s(m), maxit, .plural_s(maxit), label, ncore
     ))
     if (length(missing_vars)) {
       .mimar_progress(sprintf(
@@ -68,11 +157,9 @@
     pb = progress,
     x = x,
     init = init,
-    missing_vars = missing_vars,
-    variable_methods = variable_methods,
+    plan = plan,
     maxit = maxit,
     seed = seed,
-    imputer_spec = imputer_spec,
     donors = donors,
     verbose = verbose,
     m_total = m
@@ -89,12 +176,18 @@
 
   list(imputations = imputations, variable_methods = variable_methods,
        diagnostics = list(strategy = "chained_equations",
-                          imputer = method,
+                          imputer = label,
                           engine = "internal_fit_predict",
                           donor_count = donors,
                           ncore = ncore,
                           trace = trace),
        stochastic = TRUE)
+}
+
+.plan_label <- function(plan) {
+  if (!is.null(plan$spec)) return(plan$spec$method)
+  u <- unique(vapply(plan$specs, `[[`, character(1), "method"))
+  if (length(u) == 1) u else if (!length(u)) "none" else "mixed"
 }
 
 .impute_missknn <- function(x, m, seed, donors, imputer_spec, verbose = FALSE) {
@@ -134,58 +227,49 @@
        stochastic = TRUE)
 }
 
-.impute_chained_one <- function(mi, x, init, missing_vars, variable_methods,
-                                maxit, seed, imputer_spec, donors,
+.impute_chained_one <- function(mi, x, init, plan, maxit, seed, donors,
                                 verbose = FALSE, m_total = NULL) {
   if (!is.null(seed)) set.seed(seed + mi - 1)
   completed <- init
   trace <- list()
-  trace_i <- 0L
   if (verbose) {
     seed_note <- if (is.null(seed)) "no fixed seed" else sprintf("seed %s", seed + mi - 1)
     .mimar_progress(sprintf("Imputation %s/%s started (%s).", mi, m_total %||% mi, seed_note))
   }
   for (iter in seq_len(maxit)) {
-    if (verbose) {
-      .mimar_progress(sprintf("  Iteration %s/%s.", iter, maxit))
-    }
-    for (nm in missing_vars) {
+    if (verbose) .mimar_progress(sprintf("  Iteration %s/%s.", iter, maxit))
+    for (nm in plan$visit) {
       obs <- !is.na(x[[nm]])
       mis <- is.na(x[[nm]])
-      method_nm <- variable_methods[[nm]]
-      if (any(obs) && any(mis) && !(identical(method_nm, "spmm") && iter > 1)) {
-        predictors <- setdiff(names(x), nm)
-        fitted <- .fit_step(.clone_imputer_spec(imputer_spec, method_nm), method_nm, completed,
-                            x[[nm]], which(obs), predictors, x[[nm]], nm, donors)
-        pred <- stats::predict(fitted, completed[mis, predictors, drop = FALSE])
-        completed[[nm]][mis] <- .restore_imputed_values(x[[nm]], pred, n = sum(mis))
+      method_nm <- plan$methods[[nm]]
+      if (any(obs) && !(identical(method_nm, "spmm") && iter > 1)) {
+        completed[[nm]][mis] <- .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs),
+                                             plan$pred[[nm]], nm, donors, completed[mis, , drop = FALSE])
       }
-      if (any(mis)) {
-        trace_i <- trace_i + 1L
-        trace[[trace_i]] <- .imputation_trace_row(
-          imputation = mi,
-          iteration = iter,
-          variable = nm,
-          method = method_nm,
-          target = x[[nm]],
-          values = completed[[nm]][mis]
-        )
-        if (verbose) {
-          .mimar_progress(.format_imputation_progress(trace[[trace_i]]))
-        }
-      }
+      trace[[length(trace) + 1L]] <- .imputation_trace_row(mi, iter, nm, method_nm, x[[nm]],
+                                                           completed[[nm]][mis])
+      if (verbose) .mimar_progress(.format_imputation_progress(trace[[length(trace)]]))
     }
   }
-  if (verbose) {
-    .mimar_progress(sprintf("Imputation %s/%s finished.", mi, m_total %||% mi))
-  }
+  if (verbose) .mimar_progress(sprintf("Imputation %s/%s finished.", mi, m_total %||% mi))
   list(data = completed, trace = .rbind_or_empty(trace))
 }
 
+# Fit the imputer of `nm` on the observed rows `obs` of the completed data `xc`
+# and impute the rows of `newdata`.
+.step_impute <- function(spec, method, xc, y, obs, predictors, nm, donors, newdata) {
+  fitted <- .step_fit(spec, method, xc, y, obs, predictors, nm, donors)
+  pred <- stats::predict(fitted, newdata[, predictors, drop = FALSE])
+  .restore_imputed_values(y, pred, n = nrow(newdata))
+}
+
+.step_fit <- function(spec, method, xc, y, obs, predictors, nm, donors) {
+  .fit_step(.clone_imputer_spec(spec, method), method, xc, y, obs, predictors, y, nm, donors)
+}
+
 .clone_imputer_spec <- function(template, method) {
-  if (is.null(template)) {
-    return(do.call(imputer, list(method)))
-  }
+  if (is.null(template)) return(do.call(imputer, list(method)))
+  if (identical(template$method, method)) return(template)
   args <- template$args %||% list()
   do.call(imputer, c(list(method, spec = template$spec), args))
 }
