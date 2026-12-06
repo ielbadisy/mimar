@@ -55,7 +55,7 @@
                          conf.level = 0.95, dfcom = NULL) {
   q <- as.numeric(q)
   if (!length(q)) .mimar_stop("Cannot pool an empty quantity.")
-  if (!is.null(std.error)) variance <- as.numeric(std.error)^2
+  if (!is.null(std.error) && is.null(variance)) variance <- as.numeric(std.error)^2
   has_variance <- !is.null(variance)
   rule <- .pool_rule(rule, has_variance)
   link <- .pool_link(transform, inverse)
@@ -302,13 +302,36 @@ list(pooled = diag_pooled, estimate = qbar, variance = total,
 #' Probabilities are clipped to \code{[clip, 1 - clip]} before transformation to
 #' avoid \code{log(0)} at the boundaries.
 #'
+#' Within-imputation uncertainty is needed on the cloglog scale. By default
+#' (`scale = "survival"`) `variance` and `std.error` are taken to be on the
+#' survival-probability scale, as returned by `summary(survfit(...), times =
+#' ...)$std.err`, and are converted with the delta method:
+#' \deqn{U_{ijk} = \frac{\widehat{\mathrm{Var}}(S_{ijk})}{\{S_{ijk}\log
+#' S_{ijk}\}^2}, \qquad \mathrm{SE}(Z_{ijk}) = \frac{\mathrm{SE}(S_{ijk})}{
+#' S_{ijk}\, H_{ijk}},}
+#' with \eqn{H_{ijk} = -\log S_{ijk}} the cumulative hazard. Use
+#' `scale = "cloglog"` when they are already on the cloglog scale; they are
+#' then used as given. A typical recipe, with `fits` one `coxph()` or
+#' `survfit()` fit per completed data set:
+#' \preformatted{
+#' sf <- lapply(fits, function(f) summary(survfit(f, newdata = profiles),
+#'                                       times = times))
+#' poolsurvmat(lapply(sf, `[[`, "surv"), std.error = lapply(sf, `[[`, "std.err"))
+#' }
+#' The `std.err` component of a `survfit` object itself (not of its summary)
+#' is the standard error of the cumulative hazard \eqn{H}; divide it by \eqn{H}
+#' and pass `scale = "cloglog"`.
+#'
 #' @param x A non-empty list of numeric matrices or arrays containing survival
 #'   probabilities. All elements must have the same dimensions.
 #' @param variance Optional list of within-imputation variances with the same
-#'   dimensions as \code{x}. When supplied, the variance is pooled on the
-#'   transformed scale.
+#'   dimensions as \code{x}, on the scale given by `scale`. They are pooled on
+#'   the cloglog scale.
 #' @param std.error Optional list of within-imputation standard errors with the
 #'   same dimensions as \code{x}. Ignored when \code{variance} is supplied.
+#' @param scale Scale of `variance` and `std.error`: `"survival"` (default, the
+#'   survival-probability scale of `summary.survfit()`), converted to the
+#'   cloglog scale by the delta method, or `"cloglog"` (used as given).
 #' @param rule Pooling rule. Defaults to Rubin pooling when within-imputation
 #'   variance is supplied and to the robust median/IQR/range summary otherwise.
 #' @param conf.level Confidence level for interval estimates.
@@ -325,9 +348,10 @@ list(pooled = diag_pooled, estimate = qbar, variance = total,
 #' )
 #' poolsurvmat(surv)
 #' @export
-poolsurvmat <- function(x, variance = NULL, std.error = NULL, rule = NULL,
-                         conf.level = 0.95, clip = 1e-12, dfcom = NULL, ...) {
+poolsurvmat <- function(x, variance = NULL, std.error = NULL, scale = c("survival", "cloglog"),
+                        rule = NULL, conf.level = 0.95, clip = 1e-12, dfcom = NULL, ...) {
   dfcom <- .check_dfcom(dfcom)
+  scale <- match.arg(scale)
   if (!is.list(x) || !length(x)) .mimar_stop("`x` must be a non-empty list of survival-probability matrices or arrays.")
   if (!all(vapply(x, function(u) is.numeric(u) && !is.null(dim(u)), logical(1)))) {
     .mimar_stop("`x` must contain only numeric matrices or arrays.")
@@ -337,10 +361,15 @@ poolsurvmat <- function(x, variance = NULL, std.error = NULL, rule = NULL,
     .mimar_stop("Survival probabilities must lie in [0, 1].")
   }
   z_x <- lapply(x, .surv_cloglog, clip = clip)
+  if (is.null(variance) && !is.null(std.error)) variance <- lapply(std.error, function(se) se^2)
+  # delta method: dZ/dS = 1 / (S log S)
+  if (!is.null(variance) && scale == "survival") {
+    variance <- Map(function(v, p) { p <- pmin(pmax(p, clip), 1 - clip); v / (p * log(p))^2 }, variance, x)
+  }
   res <- .pool_elementwise(
     z_x,
     variance = variance,
-    std.error = std.error,
+    std.error = NULL,
     rule = rule,
     transform = NULL,
     inverse = NULL,
