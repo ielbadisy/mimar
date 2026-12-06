@@ -240,11 +240,29 @@ assess <- function(x, ...) UseMethod("assess")
 #' covariate profiles. For survival-probability matrices, `poolsurvmat()`
 #' applies the complementary log-log transform and back-transform automatically.
 #'
+#' Degrees of freedom. Without `dfcom`, `pool()` uses the Rubin (1987)
+#' degrees of freedom \eqn{\nu} above, which assume a large complete-data
+#' sample and can be far larger than the sample allows (with few rows they may
+#' exceed \eqn{n}). Supply `dfcom`, the complete-data degrees of freedom
+#' (for example \eqn{n - p} for a regression coefficient), to use the
+#' Barnard-Rubin (1999) degrees of freedom, which never exceed `dfcom`. The
+#' model-pooling helpers [poollm()], [poolglm()] and [poolsurvreg()] take
+#' `dfcom` from `df.residual()` of the first fit and so use Barnard-Rubin;
+#' [poolcoxph()] and [poolclogit()] use the number of events minus the number
+#' of coefficients, and [poolpanglm()] the number of clusters minus one (see
+#' its help). Pooling a derived quantity with
+#' `pool()` therefore gives wider intervals than the helpers only when `dfcom`
+#' is passed.
+#'
 #' Some metrics do not have reliable complete-data variance estimates or do not
-#' satisfy approximate normality. Following Marshall et al. (2009), `pool()`
-#' reports robust summaries by default when no variance is supplied: median,
-#' interquartile range, and range across imputations. Use `rule = "mean"` to
-#' request a mean and between-imputation standard error for such metrics.
+#' satisfy approximate normality. Following Marshall et al. (2009), who report
+#' such quantities as medians with interquartile ranges and ranges rather than
+#' as intervals, `pool()` reports robust summaries by default when no variance
+#' is supplied: the median (`estimate`), the quartiles `q25` and `q75` with
+#' their difference `iqr`, and `min`, `max` and `range` across imputations.
+#' These describe between-imputation spread only, so the robust rule returns no
+#' `conf.low` or `conf.high`. Use `rule = "mean"` to request a mean and
+#' between-imputation standard error for such metrics.
 #'
 #' Under Rubin pooling the `$pooled` table also reports, per quantity, the
 #' relative increase in variance \eqn{r = (1 + m^{-1})B/\bar U}, the

@@ -38,5 +38,7 @@ A \code{ggplot} object.
 \description{
 \code{plot()} on any pooled result (from \code{\link[=pool]{pool()}}, \code{\link[=poollm]{poollm()}}, \code{\link[=poolglm]{poolglm()}}, \code{\link[=poolcoxph]{poolcoxph()}},
 \code{\link[=poolclogit]{poolclogit()}}, \code{\link[=poolsurvreg]{poolsurvreg()}}, \code{\link[=poolpanglm]{poolpanglm()}}) draws the pooled estimates with their confidence
-intervals, one row per term in model order.
+intervals, one row per term in model order. Rows pooled by the robust rule (no variance) have no
+confidence interval: they are drawn as the median with the interquartile range of the \eqn{m}
+estimates (\code{q25} to \code{q75}).
 }
