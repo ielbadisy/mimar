@@ -1,10 +1,14 @@
 # Resolve the `imputer`, `predictors` and `visit` arguments of impute() into a
 # per-variable plan: `specs` (user-level mimar_imputer per imputed variable),
 # `methods` (the method actually run, after type compatibility), `pred`
-# (predictor names per variable) and `visit` (visit sequence).
-.chained_plan <- function(x, imputer = "pmm", fit_args = list(), predictors = NULL, visit = NULL) {
+# (predictor names per variable), `visit` (visit sequence), `passive`
+# (formulas) and `sources` (variables each passive formula reads).
+.chained_plan <- function(x, imputer = "pmm", fit_args = list(), predictors = NULL, visit = NULL,
+                          passive = NULL) {
   vars <- names(x)
-  incomplete <- vars[colSums(is.na(x)) > 0]
+  passive <- .check_passive(passive, vars)
+  pv <- names(passive)
+  incomplete <- setdiff(vars[colSums(is.na(x)) > 0], pv)
   single <- inherits(imputer, "mimar_imputer") || (length(imputer) == 1 && is.null(names(imputer)))
   specs <- list(); spec <- NULL
   if (single) {
@@ -32,15 +36,43 @@
   methods <- stats::setNames(rep("none", length(vars)), vars)
   methods[incomplete] <- ""
   for (nm in names(specs)) methods[[nm]] <- .compatible_imputer_method(specs[[nm]]$method, x[[nm]])
+  methods[pv] <- vapply(passive, function(f) paste(deparse(f), collapse = ""), character(1))
   targets <- names(specs)
+  sources <- lapply(passive, function(f) intersect(all.vars(f), vars))
   # Incomplete variables left unimputed keep NA cells and cannot be predictors
   # (mice keeps them and leaves the affected rows unimputed).
   usable <- setdiff(vars, setdiff(incomplete, targets))
   pred <- lapply(stats::setNames(nm = targets), function(nm) {
-    intersect(setdiff(.predictor_set(predictors, nm, vars), nm), usable)
+    setdiff(intersect(.predictor_set(predictors, nm, vars), usable), c(nm, .circular(nm, sources)))
   })
   list(specs = specs, spec = spec, methods = methods, pred = pred,
-       visit = .visit_sequence(visit, x, targets))
+       visit = .visit_sequence(visit, x, targets), passive = passive, sources = sources)
+}
+
+.check_passive <- function(passive, vars) {
+  if (is.null(passive) || !length(passive)) return(list())
+  ok <- is.list(passive) && !is.null(names(passive)) &&
+    all(vapply(passive, function(f) inherits(f, "formula") && length(f) == 2, logical(1)))
+  if (!ok) {
+    .mimar_stop("`passive` must be a named list of one-sided formulas, e.g. list(bmi = ~ I(wt / ht^2)).")
+  }
+  bad <- setdiff(names(passive), vars)
+  if (length(bad)) .mimar_stop("`passive` names not in the data: ", paste(bad, collapse = ", "), ".")
+  passive
+}
+
+# Passive variables computed from `nm` would feed `nm` back into its own model.
+.circular <- function(nm, sources) names(sources)[vapply(sources, function(s) nm %in% s, logical(1))]
+
+# Recompute the passive variables that read `changed` (all when NULL) in
+# their cells to impute `wh` (a named list of logical vectors).
+.passive_update <- function(completed, passive, sources, wh, changed = NULL) {
+  for (p in names(passive)) {
+    if (!any(wh[[p]]) || !is.null(changed) && !changed %in% sources[[p]]) next
+    v <- eval(passive[[p]][[2]], completed, environment(passive[[p]]))
+    completed[[p]][wh[[p]]] <- rep_len(as.vector(v), nrow(completed))[wh[[p]]]
+  }
+  completed
 }
 
 # mice-style 0/1 matrix (row = target, column = predictor) of a predictor list
@@ -230,7 +262,8 @@
 .impute_chained_one <- function(mi, x, init, plan, maxit, seed, donors,
                                 verbose = FALSE, m_total = NULL) {
   if (!is.null(seed)) set.seed(seed + mi - 1)
-  completed <- init
+  wh <- lapply(x, is.na)
+  completed <- .passive_update(init, plan$passive, plan$sources, wh)
   trace <- list()
   if (verbose) {
     seed_note <- if (is.null(seed)) "no fixed seed" else sprintf("seed %s", seed + mi - 1)
@@ -245,10 +278,15 @@
       if (any(obs) && !(identical(method_nm, "spmm") && iter > 1)) {
         completed[[nm]][mis] <- .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs),
                                              plan$pred[[nm]], nm, donors, completed[mis, , drop = FALSE])
+        completed <- .passive_update(completed, plan$passive, plan$sources, wh, nm)
       }
       trace[[length(trace) + 1L]] <- .imputation_trace_row(mi, iter, nm, method_nm, x[[nm]],
                                                            completed[[nm]][mis])
       if (verbose) .mimar_progress(.format_imputation_progress(trace[[length(trace)]]))
+    }
+    for (p in names(plan$passive)[vapply(wh[names(plan$passive)], any, logical(1))]) {
+      trace[[length(trace) + 1L]] <- .imputation_trace_row(mi, iter, p, "passive", x[[p]],
+                                                           completed[[p]][wh[[p]]])
     }
   }
   if (verbose) .mimar_progress(sprintf("Imputation %s/%s finished.", mi, m_total %||% mi))

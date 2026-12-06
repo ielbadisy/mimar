@@ -100,6 +100,8 @@ ampute <- function(x, ...) UseMethod("ampute")
 #' `mice::mice()`), `predictors` restricts the imputation model of each
 #' variable (as `predictorMatrix`), and `visit` sets the order of the updates
 #' within an iteration (default: incomplete variables in column order).
+#' `passive` defines variables as functions of others, recomputed in the
+#' chain (passive imputation).
 #' Use `imputerregistry()` to inspect target-type compatibility.
 #' Learner-backed methods are supervised stochastic update rules inside the
 #' chained workflow; inspect diagnostics and downstream sensitivity rather than
