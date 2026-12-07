@@ -73,3 +73,19 @@ test_that("a registered sampler matches mice.impute.sample", {
     expect_true(all(unlist(mi$imp[[v]]) %in% obs))
   }
 })
+
+test_that("fit() with an `observed` argument sees all observed rows under the bootstrap", {
+  on.exit(registerimputer("seeall", fit = NULL))
+  n_boot <- n_obs <- integer()
+  registerimputer("seeall",
+    fit = function(x, y, observed = NULL) {
+      n_boot <<- c(n_boot, nrow(unique(x))); n_obs <<- c(n_obs, length(observed$y))
+      list(v = observed$y %||% y)
+    },
+    predict = function(model, newdata) sample(model$v, nrow(newdata), TRUE), types = "numeric")
+  imp <- impute(airquality, m = 2, maxit = 1, imputer = c(Ozone = "seeall"), seed = 1, progress = FALSE)
+  expect_true(all(n_obs == sum(!is.na(airquality$Ozone))))
+  expect_true(all(n_boot < n_obs))
+  f <- fitimputer("seeall", x = airquality[c("Wind", "Temp")], y = airquality$Ozone)
+  expect_equal(tail(n_obs, 1), 0L)
+})

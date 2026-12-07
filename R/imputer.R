@@ -1233,6 +1233,9 @@ with.mimar_imputation <- function(data, expr, ...) {
   }
   boot <- obs[sample.int(length(obs), replace = TRUE)]
   id <- if (method %in% c("superlearner", "sl")) list(id = boot)
+  if (is.function(learner$fit) && "observed" %in% names(formals(learner$fit))) {
+    id <- list(observed = list(x = xc[obs, predictors, drop = FALSE], y = y[obs]))
+  }
   fitted <- do.call(fitimputer, c(list(learner, x = xc[boot, predictors, drop = FALSE], y = y[boot],
                                        target = target, variable = variable, donors = donors), id))
   if (!method %in% .MATCH_METHODS || .target_task(target) != "numeric" || !is.null(fitted$value)) {

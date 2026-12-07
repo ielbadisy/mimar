@@ -56,6 +56,17 @@ observed rows, which adds parameter uncertainty between imputations (as for
 the built-in learners); set it to \code{FALSE} when \code{fit()} draws its own
 parameters (as \code{"norm"} does). Hyperparameters given to \code{imputer(name, ...)}
 or through \code{...} of \code{impute()} are passed to \code{fit()}.
+
+With \code{bootstrap = TRUE}, \code{fit()} sees only the bootstrap rows. A learner
+that imputes by predictive mean matching should, like the built-in
+learners, score all observed rows with the bootstrap fit and use them as
+donors (type-2 matching): out-of-bag donors bias the imputations towards
+the observed mean under MAR. For this, give \code{fit()} an argument
+\code{observed}: \code{impute()} then passes \code{observed = list(x, y)}, the predictors
+and target of all observed rows, while \code{x} and \code{y} hold the bootstrap
+sample. Outside \code{impute()} (e.g. in \code{\link[=fitimputer]{fitimputer()}}) \code{observed} is not
+supplied, so give it the default \code{NULL}. Alternatively, set
+\code{bootstrap = FALSE} and resample inside \code{fit()}.
 }
 \examples{
 registerimputer("lmnoise",
@@ -70,4 +81,19 @@ registerimputer("lmnoise",
 imp <- impute(airquality, m = 2, imputer = c(Ozone = "lmnoise"), seed = 1, progress = FALSE)
 imp$variable_methods
 registerimputer("lmnoise", fit = NULL)
+
+# learner PMM with type-2 matching: all observed rows are donors
+registerimputer("lmpmm",
+  fit = function(x, y, observed = NULL, ...) {
+    f <- lm(y ~ ., data.frame(y = y, x))
+    o <- if (is.null(observed)) list(x = x, y = y) else observed
+    list(f = f, yhat = predict(f, o$x), y = o$y)
+  },
+  predict = function(model, newdata) {
+    p <- predict(model$f, newdata)
+    vapply(p, function(v) model$y[sample(order(abs(model$yhat - v))[1:5], 1)], numeric(1))
+  },
+  types = "numeric")
+imp <- impute(airquality, m = 2, imputer = c(Ozone = "lmpmm"), seed = 1, progress = FALSE)
+registerimputer("lmpmm", fit = NULL)
 }
