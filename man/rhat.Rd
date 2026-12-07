@@ -11,11 +11,15 @@ rhat(x, from = NULL)
 \code{imputation}, \code{iteration}, \code{variable}, \code{mean} and \code{sd}.}
 
 \item{from}{First iteration used. The default discards the first half of
-the iterations as burn-in.}
+the iterations as burn-in, but keeps the last 8 when that leaves fewer
+(and always drops the first, the starting values): with \code{maxit = 5}
+iterations 2 to 5 (plain R-hat only), with \code{maxit = 10} iterations 3 to
+10, from \code{maxit = 16} on the second half. A split R-hat therefore needs
+\code{maxit >= 9}.}
 }
 \value{
 A basetable with one row per variable and statistic (\code{mean},
-\code{sd}): \code{rhat}, \code{splitrhat} (\code{NA} with fewer than 4 iterations) and the
+\code{sd}): \code{rhat}, \code{splitrhat} (\code{NA} with fewer than 8 iterations) and the
 number of \code{iterations} used.
 }
 \description{
@@ -29,7 +33,9 @@ W = \frac{1}{M}\sum_m s_m^2, \quad
 \hat R = \sqrt{\frac{(N-1)W/N + B/N}{W}}.}
 Split-\eqn{\hat R} applies the same formula after cutting each chain into
 its first and last \eqn{\lfloor N/2 \rfloor} iterations, so that a trend
-shared by all chains shows up as a difference between halves. Values near
+shared by all chains shows up as a difference between halves; it needs at
+least 4 iterations per half (8 in the window) and is \code{NA} otherwise, since
+variances over 2 or 3 values are too noisy to compare. Values near
 1 (below 1.1, or 1.01 for the stricter rule) are consistent with
 convergence. Both need dispersed starting values (\code{init = "random"}, the
 default of \code{\link[=impute]{impute()}}); with a common start, plain \eqn{\hat R} can stay
@@ -42,6 +48,6 @@ used. Categorical variables have no mean in the trace and are skipped.
 \code{x$diagnostics$rhat}, and \code{print()} reports the largest value.
 }
 \examples{
-imp <- impute(airquality, m = 3, maxit = 8, seed = 1, progress = FALSE)
+imp <- impute(airquality, m = 3, maxit = 10, seed = 1, progress = FALSE)
 rhat(imp)
 }
