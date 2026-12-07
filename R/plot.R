@@ -108,10 +108,29 @@ plot.mimar_amputation <- function(x, labels = NULL, palette = NULL, ...) {
 #' categorical proportions, convergence traces, variable-level imputation
 #' methods, or between-imputation variability.
 #'
+#' `type = "propensity"` is the conditional diagnostic of Bondarenko and
+#' Raghunathan (2016), as described by van Buuren (2018, sec. 6.6.2). For each
+#' numeric incomplete variable \eqn{Y}, the response propensity
+#' \eqn{\hat e(x) = \Pr(R = 0 \mid x)} of \eqn{Y} being missing is estimated
+#' by a logistic regression of the missingness indicator on all other columns
+#' of each completed data set, and the fitted probabilities are averaged over
+#' the \eqn{m} imputations. Observed and imputed values of \eqn{Y} are then
+#' drawn against \eqn{\hat e}, with a lowess curve for each. Under MAR, and if
+#' the imputation model is right, observed and imputed values have the same
+#' distribution at a given propensity, so the two curves should follow each
+#' other; a gap where missingness is likely points to a misspecified
+#' imputation model. Marginal differences between observed and imputed values
+#' (as in `"density"`) are expected under MAR and are removed by conditioning.
+#' The check is only as good as the propensity model and cannot detect MNAR.
+#'
+#' `type = "trace"` labels each panel with the Gelman-Rubin R-hat and split
+#' R-hat of the plotted statistic when the imputation stores them in
+#' `x$diagnostics$rhat` (see [rhat()]).
+#'
 #' @param x A `mimar_imputation` object.
 #' @param type Plot type: `"imputed"`, `"missing"`, `"density"`, `"strip"`,
-#'   `"boxplot"`, `"xy"`, `"proportion"`, `"trace"`, `"methods"`, or
-#'   `"variability"`.
+#'   `"boxplot"`, `"xy"`, `"proportion"`, `"trace"`, `"methods"`,
+#'   `"variability"`, or `"propensity"`.
 #' @param variable Optional variable name or names used by distribution plots.
 #' @param formula Optional formula for bivariate and stratified diagnostics.
 #'   Use forms such as `height ~ weight`, `height ~ weight | gender`, or
@@ -126,20 +145,85 @@ plot.mimar_amputation <- function(x, labels = NULL, palette = NULL, ...) {
 #'   `"methods"` one per method; for `"imputed"` and `"variability"` the bar fill.
 #' @param average If `TRUE`, `"trace"` adds the across-chain average as a thick line (colour
 #'   `palette["average"]`, default black) and drops the per-chain legend.
+#' @param rhat If `TRUE` (default), `"trace"` adds the stored R-hat and split R-hat to the panel
+#'   titles.
 #' @param labels Optional named character vector of display labels for variables (facet strips,
 #'   axes), such as `c(lcopper = "log copper")`. Unnamed variables keep their names.
 #' @param ... Unused.
 #' @return A `ggplot` object.
+#' @references Bondarenko I, Raghunathan T. Graphical and numerical diagnostic tools to assess
+#'   suitability of multiple imputations and imputation models. Statistics in Medicine.
+#'   2016;35(17):3007-3020.
+#'
+#'   van Buuren S. Flexible Imputation of Missing Data. 2nd ed. Boca Raton: CRC Press; 2018.
 #' @export
 plot.mimar_imputation <- function(x, type = c("imputed", "missing", "density", "strip", "boxplot",
-                                              "xy", "proportion", "trace", "methods", "variability"),
+                                              "xy", "proportion", "trace", "methods", "variability",
+                                              "propensity"),
                                   variable = NULL, formula = NULL,
                                   statistic = c("mean", "sd"), palette = NULL, average = FALSE,
-                                  labels = NULL, ...) {
+                                  labels = NULL, rhat = TRUE, ...) {
   type <- match.arg(type)
   statistic <- match.arg(statistic)
+  if (type == "propensity") return(.plot_propensity_ggplot(x, variable, palette, labels))
+  if (type == "trace" && rhat) labels <- .rhat_labels(x, statistic, labels)
   .plot_imputation_ggplot(x, type = type, variable = variable, formula = formula,
                           statistic = statistic, palette = palette, average = average, labels = labels)
+}
+
+# panel titles "variable (R-hat a, split b)" from the stored diagnostics, on top of user labels
+.rhat_labels <- function(x, statistic, labels) {
+  r <- as.data.frame(x$diagnostics$rhat %||% data.frame())
+  if (!nrow(r) || is.null(r$rhat)) return(labels)
+  if (!is.null(r$stat)) r <- r[r$stat == statistic, , drop = FALSE]
+  r <- r[is.finite(r$rhat), , drop = FALSE]
+  if (!nrow(r)) return(labels)
+  sp <- if (is.null(r$splitrhat)) NA_real_ else r$splitrhat
+  lab <- paste0(.lab(r$variable, labels), " (R-hat ", sprintf("%.3f", r$rhat),
+                ifelse(is.finite(sp), sprintf(", split %.3f", sp), ""), ")")
+  c(labels[setdiff(names(labels), r$variable)], stats::setNames(lab, r$variable))
+}
+
+.plot_propensity_ggplot <- function(x, variable = NULL, palette = NULL, labels = NULL) {
+  orig <- as.data.frame(x$data_original)
+  num <- vapply(orig, function(v) is.numeric(v) || inherits(v, "Date"), logical(1))
+  vars <- names(orig)[num & colSums(is.na(orig)) > 0]
+  if (!is.null(variable)) vars <- intersect(vars, variable)
+  if (!length(vars)) return(.empty_ggplot("Propensity diagnostics require numeric imputed variables"))
+  comp <- lapply(x$imputations, function(d) {
+    d <- as.data.frame(d)
+    d[] <- lapply(d, function(v) if (inherits(v, "Date")) as.numeric(v) else v)
+    d
+  })
+  d <- do.call(rbind, lapply(vars, function(v) {
+    r <- is.na(orig[[v]])
+    e <- rowMeans(vapply(comp, function(dk) {
+      dk <- dk[setdiff(names(dk), v)]
+      dk$.r <- r
+      fit <- suppressWarnings(stats::glm(.r ~ ., stats::binomial, dk, na.action = stats::na.exclude))
+      stats::fitted(fit)
+    }, numeric(nrow(orig))))
+    y <- unlist(lapply(comp, function(dk) dk[[v]][r]), use.names = FALSE)
+    data.frame(variable = v, status = rep(c("observed", "imputed"), c(sum(!r), length(y))),
+               propensity = c(e[!r], rep(e[r], length(comp))), value = c(as.numeric(orig[[v]][!r]), y))
+  }))
+  d <- d[stats::complete.cases(d), , drop = FALSE]
+  sm <- do.call(rbind, lapply(split(d, list(d$variable, d$status), drop = TRUE), function(z) {
+    if (nrow(z) < 3) return(NULL)
+    l <- stats::lowess(z$propensity, z$value)
+    data.frame(variable = z$variable[1], status = z$status[1], propensity = l$x, value = l$y)
+  }))
+  d$variable <- factor(.lab(d$variable, labels), levels = .lab(vars, labels))
+  if (!is.null(sm)) sm$variable <- factor(.lab(sm$variable, labels), levels = levels(d$variable))
+  pal <- .pal(palette, .mimar_status_palette())
+  p <- ggplot2::ggplot(d, .gg_aes(x = "propensity", y = "value", colour = "status")) +
+    ggplot2::geom_point(alpha = 0.45, size = 1.2) +
+    ggplot2::facet_wrap(stats::as.formula("~ variable"), scales = "free") +
+    ggplot2::scale_colour_manual(values = pal, breaks = c("observed", "imputed")) +
+    ggplot2::labs(x = "Propensity of missing", y = "Value", colour = NULL) +
+    ggplot2::theme_minimal(base_size = 12) + ggplot2::theme(legend.position = "bottom")
+  if (is.null(sm)) return(p)
+  p + ggplot2::geom_line(data = sm, linewidth = 1)
 }
 
 #' Plot recovery errors of an evaluated imputation

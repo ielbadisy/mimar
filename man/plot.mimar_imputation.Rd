@@ -7,13 +7,14 @@
 \method{plot}{mimar_imputation}(
   x,
   type = c("imputed", "missing", "density", "strip", "boxplot", "xy", "proportion",
-    "trace", "methods", "variability"),
+    "trace", "methods", "variability", "propensity"),
   variable = NULL,
   formula = NULL,
   statistic = c("mean", "sd"),
   palette = NULL,
   average = FALSE,
   labels = NULL,
+  rhat = TRUE,
   ...
 )
 }
@@ -21,8 +22,8 @@
 \item{x}{A \code{mimar_imputation} object.}
 
 \item{type}{Plot type: \code{"imputed"}, \code{"missing"}, \code{"density"}, \code{"strip"},
-\code{"boxplot"}, \code{"xy"}, \code{"proportion"}, \code{"trace"}, \code{"methods"}, or
-\code{"variability"}.}
+\code{"boxplot"}, \code{"xy"}, \code{"proportion"}, \code{"trace"}, \code{"methods"},
+\code{"variability"}, or \code{"propensity"}.}
 
 \item{variable}{Optional variable name or names used by distribution plots.}
 
@@ -46,6 +47,9 @@ dark grey then blue shades); for \code{"missing"} \code{observed}, \code{imputed
 \item{labels}{Optional named character vector of display labels for variables (facet strips,
 axes), such as \code{c(lcopper = "log copper")}. Unnamed variables keep their names.}
 
+\item{rhat}{If \code{TRUE} (default), \code{"trace"} adds the stored R-hat and split R-hat to the panel
+titles.}
+
 \item{...}{Unused.}
 }
 \value{
@@ -57,4 +61,31 @@ imputed cell counts. Other plot types show a cell-status map, observed versus
 imputed distributions, boxplots across imputations, bivariate diagnostics,
 categorical proportions, convergence traces, variable-level imputation
 methods, or between-imputation variability.
+}
+\details{
+\code{type = "propensity"} is the conditional diagnostic of Bondarenko and
+Raghunathan (2016), as described by van Buuren (2018, sec. 6.6.2). For each
+numeric incomplete variable \eqn{Y}, the response propensity
+\eqn{\hat e(x) = \Pr(R = 0 \mid x)} of \eqn{Y} being missing is estimated
+by a logistic regression of the missingness indicator on all other columns
+of each completed data set, and the fitted probabilities are averaged over
+the \eqn{m} imputations. Observed and imputed values of \eqn{Y} are then
+drawn against \eqn{\hat e}, with a lowess curve for each. Under MAR, and if
+the imputation model is right, observed and imputed values have the same
+distribution at a given propensity, so the two curves should follow each
+other; a gap where missingness is likely points to a misspecified
+imputation model. Marginal differences between observed and imputed values
+(as in \code{"density"}) are expected under MAR and are removed by conditioning.
+The check is only as good as the propensity model and cannot detect MNAR.
+
+\code{type = "trace"} labels each panel with the Gelman-Rubin R-hat and split
+R-hat of the plotted statistic when the imputation stores them in
+\code{x$diagnostics$rhat} (see \code{\link[=rhat]{rhat()}}).
+}
+\references{
+Bondarenko I, Raghunathan T. Graphical and numerical diagnostic tools to assess
+suitability of multiple imputations and imputation models. Statistics in Medicine.
+2016;35(17):3007-3020.
+
+van Buuren S. Flexible Imputation of Missing Data. 2nd ed. Boca Raton: CRC Press; 2018.
 }
