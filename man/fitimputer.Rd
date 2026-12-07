@@ -31,7 +31,8 @@ restore imputed values to the correct storage type.}
 
 \item{donors}{Number of predictive mean matching donors for \code{"pmm"}.}
 
-\item{seed}{Optional random seed.}
+\item{seed}{Optional random seed, set before fitting (the parameter draw,
+bootstrap or learner randomness); \code{predict()} draws use the stream from there.}
 
 \item{...}{Unused.}
 }
@@ -76,11 +77,36 @@ class from the node's class probabilities (as \code{mice.impute.cart()}).
 \code{"rpart"} fits the same learner but imputes by predictive mean matching.
 \item \code{"rf"} grows a small forest (\code{num.trees = 10}) and draws one observed
 value among the rows sharing a terminal node with the incomplete row,
-pooled over trees (Doove, van Buuren and Dusseldorp, 2014).
-\item \code{"knn"} draws one of the \code{donors} nearest observed rows; \code{"famd"}
-does the same in the space of the first \code{ncp} FAMD components;
-\code{"hotdeck"} draws a random observed value within the cell formed by the
-categorical predictors.
+pooled over trees (Doove, van Buuren and Dusseldorp, 2014). As in
+\code{mice.impute.rf()}, the pool holds every fitting row in the leaf, including
+rows out-of-bag for that tree, and a row in the leaves of several trees
+counts once per tree.
+\item \code{"knn"} draws one of the \code{donors} nearest observed rows by Euclidean
+distance, numeric predictors standardised by their observed mean and
+standard deviation and factors coded by one 0/1 indicator per level (a
+different level adds 2 to the squared distance, as a difference of
+about 1.4 standard deviations).
+\item \code{"hotdeck"} draws within the cell formed by the categorical
+predictors, among the \code{donors} rows of the cell nearest on the
+standardised numeric predictors (a random row of the cell when there are
+no numeric predictors). A row whose cell has no donor is drawn from all
+observed rows, with a warning.
+\item \code{"famd"} draws one of the \code{donors} nearest observed rows in the space
+of the first \code{ncp} components of a factor analysis of mixed data of the
+predictors (standardised numeric columns and level indicators divided by
+the square root of the level proportion). It is a donor method, not the
+iterative regularised FAMD imputation or MIFAMD of missMDA (Audigier,
+Husson and Josse); \code{missMDA::imputeFAMD()} is only used to complete
+incomplete predictors first.
+\item \code{"glmnet"} runs \code{cv.glmnet()} with \code{nfolds = 5} and \code{nlambda = 50}
+(lighter than its defaults, which are slow on wide data) and uses
+\code{lambda.min}; pass \code{nfolds}, \code{nlambda} or \code{alpha} to change them.
+\item Multithreaded backends run on one thread unless told otherwise
+(\code{num.threads} for \code{"ranger"}/\code{"rf"}, \code{nthread} for \code{"xgboost"},
+\code{threads} for \code{"fastgbm"}, \code{parallel_cores} for \code{"missknn"}), so results
+do not depend on the machine and forked runs do not oversubscribe.
+\code{"densemlp"} and \code{"fastgbm"} get a seed drawn from the current random
+stream, which densemlp's own \code{set.seed()} leaves unchanged.
 \item \code{"bart"} imputes a posterior predictive draw for numeric targets
 (one random posterior iteration plus its residual noise); for a
 categorical target it draws a class from the probabilities of one random
