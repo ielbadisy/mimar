@@ -39,9 +39,17 @@ when \code{aux} is supplied) yield \code{NA}.
 \eqn{\hat H(t)} evaluated at each subject's event or censoring time.
 Following White and Royston (2009), the cumulative hazard together with the
 event indicator is the recommended way to carry time-to-event information
-into the imputation model for other, partially observed variables: the raw
-survival time must never be used as a predictor, as it biases the imputed
-values.
+into the imputation model for other, partially observed variables. The
+imputation model should approximate \eqn{\Pr(X \mid Z, D, T)}, which for a
+Cox model depends on \eqn{T} through the baseline cumulative hazard
+\eqn{H_0(T)}. The best scale for \eqn{T} therefore depends on the
+unknown hazard: in their simulations (White and Royston 2009, p. 1988)
+\eqn{T} itself was adequate under a constant hazard (Weibull shape 1, where
+\eqn{H_0(T)} is proportional to \eqn{T}), \eqn{\log T} biased the
+covariate effect towards the null by up to 10 per cent, and leaving the
+outcome out of the imputation model biased it by about the proportion of
+missing data. The Nelson-Aalen \eqn{\hat H(T)} with \eqn{D} needs no
+assumption about the shape of the hazard and is the recommended choice.
 }
 \details{
 With no \code{aux}, the marginal Nelson-Aalen estimator
