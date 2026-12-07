@@ -1,3 +1,23 @@
+# mimar 1.6.1
+
+* `logreg`/`polyreg`: the data are augmented with weighted pseudo-observations, as mice (White, Daniel and
+  Royston 2010; van Buuren 2018, sec. 3.6.2). Under (quasi-)separation the parameter draw no longer imputes a
+  class at random near-0/near-1 probabilities (METABRIC grade 1 among ER-negative tumours: imputed share
+  25% -> 9.7%, observed 9.0%). Imputations with these imputers change.
+* `glmnet` on a categorical target: folds stratified by class; a class with fewer than 3 fitting cases is
+  drawn with its share in the fitting rows; a failed fit falls back to `polyreg`/`logreg`, not to the mode.
+* `impute()` collects warnings raised inside single fits (`hotdeck` rows without a donor in their cell,
+  learner fallbacks) and issues one per message and variable, with the fits and rows affected.
+* `registerimputer()`: a `fit()` with an argument `observed` receives all observed rows under the bootstrap,
+  for type-2 predictive mean matching; documented with an example.
+* `rhat()`: the default window drops the first iteration and keeps the last 8 when the second half is
+  shorter (`maxit = 5`: iterations 2-5; `maxit = 10`: 3-10). Split R-hat needs 4 iterations per half and is
+  `NA` otherwise; `print()` says when `maxit` is too short for it.
+* `plot(type = "propensity")` honours `where` (overimputed cells are imputed cells) and draws the curves in a
+  darker shade than the points, on a white halo.
+* `print(describe(<imputation>))`: each variable's predictors are printed under it, wrapped to the console
+  width, instead of in a table column that split at narrow widths.
+
 # mimar 1.6.0
 
 ## Chained equations as in mice
