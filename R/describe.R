@@ -83,12 +83,19 @@ print.mimar_imputation_description <- function(x, ...) {
   cat("\nImputed variables:\n")
   pm <- x$predictors
   d <- as.data.frame(x$methods)
-  if (nrow(d)) d$predictors <- vapply(d$variable, function(v) {
-    if (!v %in% rownames(pm)) return(NA_character_)
+  # one line per variable, predictors wrapped under it: a predictors column made the
+  # table wider than the console and print.data.frame() split it into blocks
+  pr <- vapply(d$variable, function(v) {
+    if (!v %in% rownames(pm)) return("?")
     p <- colnames(pm)[pm[v, ] != 0]
-    if (length(p) == ncol(pm) - 1) "all others" else paste(p, collapse = ", ")
+    if (length(p) == ncol(pm) - 1) "all others" else if (!length(p)) "none" else paste(p, collapse = ", ")
   }, character(1))
-  print(d, row.names = FALSE)
+  head <- sprintf(paste0("  %-", max(nchar(d$variable), 8), "s %-12s %s"), d$variable, d$method,
+                  paste(d$n_missing, "missing"))
+  for (i in seq_len(nrow(d))) {
+    cat(head[i], "\n", sep = "")
+    cat(strwrap(paste("predictors:", pr[i]), width = getOption("width") - 4, indent = 4, exdent = 8), sep = "\n")
+  }
   if (length(x$visit)) cat("\nVisit sequence:", paste(x$visit, collapse = " -> "), "\n")
   if (length(x$passive)) cat("Passive:", paste(names(x$passive), vapply(x$passive, function(f)
     paste(deparse(f), collapse = ""), character(1)), sep = " = ", collapse = "; "), "\n")
