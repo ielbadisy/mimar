@@ -1,9 +1,9 @@
 # Preprocessing helpers for imputation with time-to-event data.
 #
-# White and Royston (2009) show that the raw survival time must never be used
-# as a predictor when imputing partially observed covariates: the correct
-# representation of the outcome is the Nelson-Aalen cumulative hazard together
-# with the event indicator. `nelsonaalen()` builds that predictor. `ipcw()`
+# White and Royston (2009) recommend the Nelson-Aalen cumulative hazard and the
+# event indicator as the representation of the outcome when imputing partially
+# observed covariates (log T attenuates; T is adequate only under a constant
+# hazard). `nelsonaalen()` builds that predictor. `ipcw()`
 # builds inverse-probability-of-censoring weights for weighted post-imputation
 # analyses.
 
@@ -135,9 +135,17 @@
 #' \eqn{\hat H(t)} evaluated at each subject's event or censoring time.
 #' Following White and Royston (2009), the cumulative hazard together with the
 #' event indicator is the recommended way to carry time-to-event information
-#' into the imputation model for other, partially observed variables: the raw
-#' survival time must never be used as a predictor, as it biases the imputed
-#' values.
+#' into the imputation model for other, partially observed variables. The
+#' imputation model should approximate \eqn{\Pr(X \mid Z, D, T)}, which for a
+#' Cox model depends on \eqn{T} through the baseline cumulative hazard
+#' \eqn{H_0(T)}. The best scale for \eqn{T} therefore depends on the
+#' unknown hazard: in their simulations (White and Royston 2009, p. 1988)
+#' \eqn{T} itself was adequate under a constant hazard (Weibull shape 1, where
+#' \eqn{H_0(T)} is proportional to \eqn{T}), \eqn{\log T} biased the
+#' covariate effect towards the null by up to 10 per cent, and leaving the
+#' outcome out of the imputation model biased it by about the proportion of
+#' missing data. The Nelson-Aalen \eqn{\hat H(T)} with \eqn{D} needs no
+#' assumption about the shape of the hazard and is the recommended choice.
 #'
 #' With no `aux`, the marginal Nelson-Aalen estimator
 #' \eqn{\hat H(t) = \sum_{t_j \le t} d_j / n_j} is used (\eqn{d_j} events
