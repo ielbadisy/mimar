@@ -183,7 +183,11 @@ imputer.mimar_imputer <- function(method, ...) {
 #'     incomplete predictors first.
 #'   \item `"glmnet"` runs `cv.glmnet()` with `nfolds = 5` and `nlambda = 50`
 #'     (lighter than its defaults, which are slow on wide data) and uses
-#'     `lambda.min`; pass `nfolds`, `nlambda` or `alpha` to change them.
+#'     `lambda.min`; pass `nfolds`, `nlambda` or `alpha` to change them. For a
+#'     categorical target the folds are stratified by class, a class with fewer
+#'     than 3 cases in the fitting rows is left out of the model and drawn with
+#'     its share in those rows, and if the fit still fails `"polyreg"` (or
+#'     `"logreg"`) is used instead, with a warning, so the imputation stays a draw.
 #'   \item Multithreaded backends run on one thread unless told otherwise
 #'     (`num.threads` for `"ranger"`/`"rf"`, `nthread` for `"xgboost"`,
 #'     `threads` for `"fastgbm"`, `parallel_cores` for `"missknn"`), so results
@@ -418,11 +422,7 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
     svm = attr(stats::predict(object$fit, newdata = .align_xlevels(object$fit, newdata), probability = TRUE),
                "probabilities"),
     bart = .bart_prob(object, newdata, point),
-    glmnet = {
-      q <- stats::predict(object$fit, newx = .model_matrix_align(object, newdata), s = "lambda.min",
-                          type = "response")
-      if (object$task == "binary") two(as.numeric(q)) else matrix(q, nrow(newdata))
-    },
+    glmnet = .glmnet_prob(object, newdata),
     fastgbm = if (object$task == "binary") two(as.numeric(stats::predict(object$fit, xnew, type = "response")))
               else stats::predict(object$fit, xnew, type = "prob"),
     xgboost = {
@@ -710,13 +710,59 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   task <- .target_task(target)
   fam <- if (task == "numeric") "gaussian" else if (task == "binary") "binomial" else "multinomial"
   x_mat <- .model_matrix(x)
-  y_fit <- if (task == "numeric") as.numeric(y) else factor(y)
-  fitted <- try(suppressWarnings(glmnet::cv.glmnet(x = x_mat, y = y_fit, family = fam, nfolds = nfolds,
-                                                      nlambda = nlambda, ...)), silent = TRUE)
-  if (inherits(fitted, "try-error")) return(.fallback(object, target, variable, fitted))
-  structure(list(imputer = object, fit = fitted, target = target, task = task, levels = if (task == "numeric") NULL else levels(factor(y)),
-                 x_cols = colnames(x_mat)),
+  if (task == "numeric") {
+    fitted <- try(suppressWarnings(glmnet::cv.glmnet(x = x_mat, y = as.numeric(y), family = fam, nfolds = nfolds,
+                                                        nlambda = nlambda, ...)), silent = TRUE)
+    if (inherits(fitted, "try-error")) return(.fallback(object, target, variable, fitted))
+    return(structure(list(imputer = object, fit = fitted, target = target, task = task, x_cols = colnames(x_mat)),
+                     class = c("mimar_imputer_fit", "list")))
+  }
+  # glmnet refuses a class with fewer than 2 cases in a training fold: classes with fewer
+  # than 3 cases are drawn with their share in the fitting rows, the others are modelled
+  # with folds stratified by class (each training fold then keeps >= 2 cases of each).
+  y <- factor(y); tab <- table(y)
+  rare <- names(tab)[tab < 3]
+  if (length(rare)) {
+    .stepwarning(paste0("glmnet: class(es) ", paste0("'", rare, "'", collapse = ", "), " of variable '", variable,
+                        "' with fewer than 3 cases drawn with their observed share"))
+  }
+  ym <- droplevels(y[!y %in% rare])
+  fitted <- NULL
+  if (nlevels(ym) >= 2) {
+    keep <- !y %in% rare
+    dots <- list(...)
+    folds <- if (is.null(dots$foldid)) list(foldid = .strata_folds(ym, nfolds))
+    fitted <- try(suppressWarnings(do.call(glmnet::cv.glmnet, c(list(x = x_mat[keep, , drop = FALSE], y = ym,
+      family = if (nlevels(ym) == 2) "binomial" else "multinomial", nlambda = nlambda), folds, dots))), silent = TRUE)
+    if (inherits(fitted, "try-error")) {
+      m <- if (nlevels(y) == 2) "logreg" else "polyreg"
+      .stepwarning(paste0("Imputer 'glmnet' failed for variable '", variable, "' (",
+                          conditionMessage(attr(fitted, "condition")), "); using '", m, "' instead"))
+      return(fitimputer(m, x, y, target = target, variable = variable))
+    }
+  }
+  structure(list(imputer = object, fit = fitted, target = target, task = task, levels = levels(ym),
+                 rare = c(prop.table(tab))[rare], x_cols = colnames(x_mat)),
             class = c("mimar_imputer_fit", "list"))
+}
+
+.strata_folds <- function(y, k) {
+  f <- integer(length(y))
+  for (i in split(seq_along(y), y)) f[i] <- sample(rep_len(sample.int(k), length(i)))
+  f
+}
+
+# Modelled classes from the fit, rare classes at their share in the fitting rows.
+.glmnet_prob <- function(object, newdata) {
+  lev <- object$levels; n <- nrow(newdata)
+  q <- if (length(lev) < 2) matrix(1, n, length(lev)) else {
+    q <- stats::predict(object$fit, newx = .model_matrix_align(object, newdata), s = "lambda.min", type = "response")
+    if (length(lev) == 2) cbind(1 - as.numeric(q), as.numeric(q)) else matrix(q, n)
+  }
+  r <- object$rare
+  q <- cbind(q * (1 - sum(r)), matrix(r, n, length(r), byrow = TRUE))
+  colnames(q) <- c(lev, names(r))
+  q
 }
 
 # Smoother boosting defaults than the prediction defaults: shallow trees and a

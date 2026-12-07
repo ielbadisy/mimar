@@ -107,7 +107,11 @@ Husson and Josse); \code{missMDA::imputeFAMD()} is only used to complete
 incomplete predictors first.
 \item \code{"glmnet"} runs \code{cv.glmnet()} with \code{nfolds = 5} and \code{nlambda = 50}
 (lighter than its defaults, which are slow on wide data) and uses
-\code{lambda.min}; pass \code{nfolds}, \code{nlambda} or \code{alpha} to change them.
+\code{lambda.min}; pass \code{nfolds}, \code{nlambda} or \code{alpha} to change them. For a
+categorical target the folds are stratified by class, a class with fewer
+than 3 cases in the fitting rows is left out of the model and drawn with
+its share in those rows, and if the fit still fails \code{"polyreg"} (or
+\code{"logreg"}) is used instead, with a warning, so the imputation stays a draw.
 \item Multithreaded backends run on one thread unless told otherwise
 (\code{num.threads} for \code{"ranger"}/\code{"rf"}, \code{nthread} for \code{"xgboost"},
 \code{threads} for \code{"fastgbm"}, \code{parallel_cores} for \code{"missknn"}), so results
