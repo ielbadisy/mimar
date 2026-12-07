@@ -1,3 +1,43 @@
+# mimar 1.6.0
+
+## Chained equations as in mice
+* `impute()` gains per-variable imputers (`imputer` as a named vector or list, `""` = not imputed), a
+  predictor matrix (`predictors`), a visit sequence (`visit`, also `"roman"` and `"monotone"`), passive
+  imputation (`passive`), overimputation of observed cells (`where`) and random starting values
+  (`init = "random"`, the new default; `"meanmode"` keeps the old common start).
+* New `rhat()`: plain and split R-hat of each chain's mean and sd, stored in `diagnostics$rhat`, printed and
+  shown on `plot(type = "trace")` panels.
+* New `registerimputer()`: user-defined imputers work in `impute()`, `fitimputer()`, `predict()` and the
+  diagnostics.
+* Constant imputers (`mean`, `median`, `mode`, `naive`) use all observed values without a bootstrap; type
+  switches (e.g. `mean` on a factor) are documented and printed; `spmm` is one sweep.
+
+## Learner imputers
+* Predictive mean matching for learners (`ranger`, `rpart`, `fastgbm`, `xgboost`, `glmnet`, `svm`, `densemlp`,
+  `superlearner`) now scores all observed rows with the bootstrap fit, as the recipients (type-2 matching).
+  Out-of-bag donor predictions were on a shrunken scale and biased the imputations towards the observed mean
+  under MAR (e.g. ranger main effect -0.168 -> -0.010, coverage 0.78 -> 0.98 in a 200-rep simulation).
+* Imputation-oriented defaults: `rpart` cp 1e-4, minbucket 5; `fastgbm`/`xgboost` 100 trees, depth 2, rate
+  0.05; `glmnet` 5 folds, 50 lambdas; threaded learners use one thread unless told otherwise.
+* Categorical targets are drawn from class probabilities for every learner (no modal imputation);
+  `logreg`/`polyreg` in `fitimputer()` draw their parameters; `superlearner` scores candidates on point
+  predictions, with NNLS weights by default and folds by original row.
+* `bart` is no longer bootstrapped (posterior draws already carry parameter uncertainty); `densemlp` and
+  `fastgbm` take their seed from the random stream; `knn` standardises numeric predictors; `hotdeck` matches on
+  numeric predictors within cells; user `params` for xgboost are merged; a warning is issued when a learner
+  falls back to the median or mode. Imputer objects have a print method.
+
+## Other tools
+* `ampute()`: `strength` argument; `direction` honoured for MAR.
+* `describe()`: `coding` argument; on an imputation it describes the imputation (imputers, predictors, visit
+  sequence, passive terms, overimputed cells, settings).
+* `pool()`: the robust rule reports quartiles, IQR, min, max and range instead of `conf.low`/`conf.high`;
+  the df rule is documented.
+* `assess()`: NRMSE over the scored cells, as `missForest::nrmse()` (`nrmse = "column"` keeps the old scaling).
+* `poolsurvmat()`: `scale` argument; survival-scale variances are converted to the cloglog scale.
+* `plot(type = "propensity")`: observed vs imputed values against the response propensity.
+* `?nelsonaalen` states the White and Royston (2009) findings on the time scale accurately.
+
 # mimar 1.5.3
 
 * New imputer `"cart"`: one classification and regression tree (`rpart`, `minbucket = 5`, `cp = 1e-4`), as

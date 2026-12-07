@@ -28,8 +28,10 @@ test_that("trace legend is dropped with average, density has x title and line ke
   expect_equal(d$labels$x, "Value")
   expect_true("Ozone (ppb)" %in% d$data$variable)
   expect_s3_class(d$layers[[1]]$geom$draw_key(list(colour = "black"), list(), NULL), "segments")
-  expect_true("Ozone (ppb)" %in% plot(imp, type = "trace", labels = c(Ozone = "Ozone (ppb)"), rhat = FALSE)$data$variable)
-  expect_true(any(grepl("^Ozone \\(ppb\\) \\(R-hat", plot(imp, type = "trace", labels = c(Ozone = "Ozone (ppb)"))$data$variable)))
+  lab <- c(Ozone = "Ozone (ppb)")
+  expect_true("Ozone (ppb)" %in% plot(imp, type = "trace", labels = lab, rhat = FALSE)$data$variable)
+  tr <- plot(imp, type = "trace", labels = lab)$data$variable
+  expect_true(any(grepl("^Ozone \\(ppb\\) \\(R-hat", tr)))
 })
 
 test_that("describe plot: percent labels, complete variables, by and pattern", {
