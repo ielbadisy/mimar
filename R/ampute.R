@@ -25,7 +25,8 @@ ampute.data.frame <- function(x, prop = 0.1, mechanism = c("MCAR", "MAR", "MNAR"
   x <- as.data.frame(x)
   mechanism <- match.arg(mechanism)
   dir_given <- !is.null(direction)
-  direction <- match.arg(direction %||% if (mechanism == "MAR") "right" else "both", c("both", "left", "right"))
+  direction <- match.arg(direction %||% if (mechanism == "MAR") "right" else "both",
+                         c("both", "left", "right"))
   side <- function(z) switch(direction, right = z, left = -z, both = abs(z))
   if (!is.null(seed)) set.seed(seed)
   prop <- min(max(prop, 0), 1)

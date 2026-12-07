@@ -62,7 +62,7 @@ assess.mimar_imputation <- function(x, truth = NULL, nrmse = c("scored", "column
         if (is.numeric(tr) || is.integer(tr) || inherits(tr, "Date")) {
           err <- as.numeric(pr) - as.numeric(tr)
           # missForest::nrmse scales by the variance of the true values in the scored cells
-          sd_true <- stats::sd(if (nrmse == "scored") as.numeric(tr) else as.numeric(truth[[nm]]), na.rm = TRUE)
+          sd_true <- stats::sd(as.numeric(if (nrmse == "scored") tr else truth[[nm]]), na.rm = TRUE)
           data.frame(imputation = mi, variable = nm, type = "numeric",
                      nrmse = if (is.finite(sd_true) && sd_true > 0) sqrt(mean(err^2)) / sd_true else NA_real_,
                      pfc = NA_real_,
