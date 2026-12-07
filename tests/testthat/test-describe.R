@@ -29,3 +29,16 @@ test_that("describe on an imputation describes the imputation, not a completed s
   imp$predictor_matrix["Ozone", "Temp"] <- 0
   expect_output(print(describe(imp)), "Solar.R, Wind")
 })
+
+test_that("print(describe(<imputation>)) keeps each predictor list with its variable", {
+  d <- as.data.frame(matrix(rnorm(400), 40, 10, dimnames = list(NULL, paste0("longvariablename", 1:10))))
+  d[1:5, 1] <- NA; d[6:9, 2] <- NA
+  pm <- matrix(1, 10, 10, dimnames = list(names(d), names(d))); diag(pm) <- 0; pm[1, 10] <- 0
+  imp <- impute(d, m = 1, maxit = 1, predictors = pm, seed = 1, progress = FALSE)
+  op <- options(width = 76); on.exit(options(op))
+  out <- capture.output(print(describe(imp)))
+  expect_true(all(nchar(out) <= 76))
+  i <- grep("^  longvariablename1 ", out)
+  expect_match(out[i + 1], "^    predictors: longvariablename2")
+  expect_match(out[grep("^  longvariablename2 ", out) + 1], "predictors: all others")
+})
