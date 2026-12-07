@@ -134,6 +134,11 @@ ampute <- function(x, ...) UseMethod("ampute")
 #' treating any single learner as a guarantee of proper uncertainty
 #' quantification.
 #'
+#' Warnings raised inside single fits (a learner falling back to the median
+#' or mode, `hotdeck` rows without a donor in their cell) are collected over
+#' all imputations and iterations and issued once per message and variable,
+#' with the number of fits affected and of rows per fit.
+#'
 #' @param x A data frame or `mimar_amputation` object.
 #' @param m Number of completed data sets to generate.
 #' @param imputer Imputer name or a `mimar_imputer` specification.
