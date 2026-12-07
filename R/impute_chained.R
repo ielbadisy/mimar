@@ -212,6 +212,7 @@
   )
   imputations <- lapply(chains, `[[`, "data")
   trace <- .rbind_or_empty(lapply(chains, `[[`, "trace"))
+  .step_warnings(.rbind_or_empty(lapply(chains, `[[`, "warnings")), trace)
   if (verbose) {
     .mimar_progress(sprintf(
       "Finished chained imputation; generated %s completed dataset%s with %s trace row%s.",
@@ -279,7 +280,11 @@
   wh <- plan$where %||% lapply(x, is.na)
   completed <- .start_values(x, wh[names(plan$specs)], init)
   completed <- .passive_update(completed, plan$passive, plan$sources, wh)
-  trace <- list()
+  trace <- list(); warns <- list()
+  keep <- function(w) {
+    warns[[length(warns) + 1L]] <<- data.frame(variable = nm, msg = w$msg, n = w$n)
+    invokeRestart("muffleWarning")
+  }
   if (verbose) {
     seed_note <- if (is.null(seed)) "no fixed seed" else sprintf("seed %s", seed + mi - 1)
     .mimar_progress(sprintf("Imputation %s/%s started (%s).", mi, m_total %||% mi, seed_note))
@@ -292,8 +297,10 @@
       method_nm <- plan$methods[[nm]]
       if (identical(method_nm, "spmm") && iter > 1) next
       if (any(obs)) {
-        completed[[nm]][mis] <- .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs),
-                                             plan$pred[[nm]], nm, donors, completed[mis, , drop = FALSE])
+        completed[[nm]][mis] <- withCallingHandlers(
+          .step_impute(plan$specs[[nm]], method_nm, completed, x[[nm]], which(obs), plan$pred[[nm]], nm, donors,
+                       completed[mis, , drop = FALSE]),
+          mimar_stepwarning = keep)
         completed <- .passive_update(completed, plan$passive, plan$sources, wh, nm)
       }
       trace[[length(trace) + 1L]] <- .imputation_trace_row(mi, iter, nm, method_nm, x[[nm]],
@@ -306,7 +313,20 @@
     }
   }
   if (verbose) .mimar_progress(sprintf("Imputation %s/%s finished.", mi, m_total %||% mi))
-  list(data = completed, trace = .rbind_or_empty(trace))
+  list(data = completed, trace = .rbind_or_empty(trace), warnings = .rbind_or_empty(warns))
+}
+
+# One warning per message and variable over all chains: fits affected out of the
+# variable's fits, and the range of rows concerned per fit.
+.step_warnings <- function(w, trace) {
+  if (!NROW(w)) return(invisible())
+  for (g in split(w, list(w$variable, w$msg), drop = TRUE)) {
+    fits <- sum(trace$variable == g$variable[1])
+    n <- range(g$n)
+    warning(g$msg[1], " (variable '", g$variable[1], "': ", nrow(g), " of ", fits, " fits",
+            if (all(is.finite(n))) paste0(", ", paste(unique(n), collapse = "-"), " row(s) per fit"), ").",
+            call. = FALSE)
+  }
 }
 
 # Fit the imputer of `nm` on the observed rows `obs` of the completed data `xc`

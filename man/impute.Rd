@@ -193,6 +193,11 @@ Learner-backed methods are supervised stochastic update rules inside the
 chained workflow; inspect diagnostics and downstream sensitivity rather than
 treating any single learner as a guarantee of proper uncertainty
 quantification.
+
+Warnings raised inside single fits (a learner falling back to the median
+or mode, \code{hotdeck} rows without a donor in their cell) are collected over
+all imputations and iterations and issued once per message and variable,
+with the number of fits affected and of rows per fit.
 }
 \section{Methods (by class)}{
 \itemize{

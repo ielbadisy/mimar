@@ -459,10 +459,18 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
 
 # A learner that fails to fit imputes the median or mode, and says so.
 .fallback <- function(object, target, variable, err) {
-  warning("Imputer '", object$method, "' failed for variable '", variable, "' (",
-          if (inherits(err, "try-error")) conditionMessage(attr(err, "condition")) else err, "); imputing the ",
-          if (.target_task(target) == "numeric") "median" else "mode", " instead.", call. = FALSE)
+  .stepwarning(paste0("Imputer '", object$method, "' failed for variable '", variable, "' (",
+                      if (inherits(err, "try-error")) conditionMessage(attr(err, "condition")) else err,
+                      "); imputing the ", if (.target_task(target) == "numeric") "median" else "mode", " instead"))
   .fit_constant_imputer(object, .simple_fill_value(target), target)
+}
+
+# A warning raised inside one fit of impute(); impute() collects them and warns once per
+# message (fits affected, rows), since one warning per fit repeats m * maxit times.
+.stepwarning <- function(msg, n = NA_integer_) {
+  warning(structure(class = c("mimar_stepwarning", "warning", "condition"),
+                    list(message = paste0(msg, if (!is.na(n)) paste0(" (", n, " row(s))"), "."), call = NULL,
+                         msg = msg, n = n)))
 }
 
 .fit_constant_imputer <- function(object, value, target) {
@@ -943,8 +951,8 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
       zobs <- as.matrix(.standardise(object, object$x_df)[num]); znew <- as.matrix(.standardise(object, nd)[num])
       empty <- !cnew %in% cobs
       if (any(empty)) {
-        warning("hotdeck: ", sum(empty), " row(s) with no donor in their cell of the categorical predictors; ",
-                "drawn from all observed rows.", call. = FALSE)
+        .stepwarning("hotdeck: row(s) with no donor in their cell of the categorical predictors were drawn from all observed rows",
+                     sum(empty))
       }
       lapply(seq_len(nrow(nd)), function(i) {
         pool <- if (empty[i]) seq_along(object$y) else which(cobs == cnew[i])
