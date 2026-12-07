@@ -31,7 +31,7 @@ test_that("propensity plot shows the misfit of an imputation that ignores the pr
 })
 
 test_that("trace plot shows stored R-hat in panel titles", {
-  imp <- impute(airquality[1:4], m = 3, maxit = 8, seed = 1, progress = FALSE)
+  imp <- impute(airquality[1:4], m = 3, maxit = 10, seed = 1, progress = FALSE)
   strips <- function(p) as.character(ggplot2::ggplot_build(p)$layout$layout$variable)
   s <- strips(plot(imp, type = "trace"))
   r <- as.data.frame(imp$diagnostics$rhat)

@@ -28,8 +28,16 @@ test_that("rhat() matches the Gelman-Rubin formula", {
   expect_equal(r$rhat[r$stat == "mean"], hand(th))
   expect_equal(r$splitrhat[r$stat == "mean"], hand(cbind(th[1:5, ], th[6:10, ])))
   expect_equal(r$rhat[r$stat == "sd"], hand(th))
-  expect_equal(rhat(tr)$iterations[1], 5L)
-  expect_true(is.na(rhat(tr, from = 8)$splitrhat[1]))
+  # default window for maxit = 10: iterations 3 to 10, halves of 4
+  r10 <- rhat(tr)
+  expect_equal(r10$iterations[1], 8L)
+  expect_equal(r10$splitrhat[1], hand(cbind(th[3:6, ], th[7:10, ])))
+  expect_true(is.na(rhat(tr, from = 4)$splitrhat[1]))
+  # maxit = 5: iterations 2 to 5, plain R-hat only; maxit = 20: second half
+  r5 <- rhat(tr[tr$iteration <= 5, ])
+  expect_equal(r5$iterations[1], 4L); expect_equal(r5$rhat[1], hand(th[2:5, ])); expect_true(is.na(r5$splitrhat[1]))
+  tr20 <- rbind(tr, transform(tr, iteration = iteration + 10))
+  expect_equal(rhat(tr20)$iterations[1], 10L)
   expect_equal(nrow(rhat(impute(iris, m = 2, maxit = 1, seed = 1, progress = FALSE))), 0L)
 })
 
@@ -44,5 +52,6 @@ test_that("random starts let R-hat see a drift shared by all chains", {
   get <- function(x) with(rhat(x, from = 7), rhat[variable == "wt" & stat == "mean"])
   expect_gt(get(r), get(mm))
   expect_output(print(r), "max R-hat")
+  expect_output(print(impute(d, m = 2, maxit = 5, seed = 1, progress = FALSE)), "too short for a split R-hat")
   expect_s3_class(summary(r)$convergence, "basetable")
 })

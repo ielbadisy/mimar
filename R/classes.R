@@ -58,6 +58,9 @@ print.mimar_imputation <- function(x, ...) {
     cat(sprintf("Convergence (last %s iterations): max R-hat %.3f, max split R-hat %s; see rhat()\n",
                 max(r$iterations), max(r$rhat, na.rm = TRUE),
                 if (any(is.finite(r$splitrhat))) sprintf("%.3f", max(r$splitrhat, na.rm = TRUE)) else "NA"))
+    if (!any(is.finite(r$splitrhat))) {
+      cat("  maxit =", x$maxit, "is too short for a split R-hat (needs 8 iterations after the first, maxit >= 9)\n")
+    }
   }
   cat("Use complete(x) to extract completed data.\n")
   if (x$m == 1) {

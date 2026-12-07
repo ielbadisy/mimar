@@ -10,7 +10,9 @@
 #' \hat R = \sqrt{\frac{(N-1)W/N + B/N}{W}}.}
 #' Split-\eqn{\hat R} applies the same formula after cutting each chain into
 #' its first and last \eqn{\lfloor N/2 \rfloor} iterations, so that a trend
-#' shared by all chains shows up as a difference between halves. Values near
+#' shared by all chains shows up as a difference between halves; it needs at
+#' least 4 iterations per half (8 in the window) and is `NA` otherwise, since
+#' variances over 2 or 3 values are too noisy to compare. Values near
 #' 1 (below 1.1, or 1.01 for the stricter rule) are consistent with
 #' convergence. Both need dispersed starting values (`init = "random"`, the
 #' default of [impute()]); with a common start, plain \eqn{\hat R} can stay
@@ -24,12 +26,16 @@
 #' @param x A `mimar_imputation`, or a trace data frame with columns
 #'   `imputation`, `iteration`, `variable`, `mean` and `sd`.
 #' @param from First iteration used. The default discards the first half of
-#'   the iterations as burn-in.
+#'   the iterations as burn-in, but keeps the last 8 when that leaves fewer
+#'   (and always drops the first, the starting values): with `maxit = 5`
+#'   iterations 2 to 5 (plain R-hat only), with `maxit = 10` iterations 3 to
+#'   10, from `maxit = 16` on the second half. A split R-hat therefore needs
+#'   `maxit >= 9`.
 #' @return A basetable with one row per variable and statistic (`mean`,
-#'   `sd`): `rhat`, `splitrhat` (`NA` with fewer than 4 iterations) and the
+#'   `sd`): `rhat`, `splitrhat` (`NA` with fewer than 8 iterations) and the
 #'   number of `iterations` used.
 #' @examples
-#' imp <- impute(airquality, m = 3, maxit = 8, seed = 1, progress = FALSE)
+#' imp <- impute(airquality, m = 3, maxit = 10, seed = 1, progress = FALSE)
 #' rhat(imp)
 #' @export
 rhat <- function(x, from = NULL) {
@@ -38,7 +44,8 @@ rhat <- function(x, from = NULL) {
                       splitrhat = numeric(), iterations = integer())
   if (!nrow(tr) || all(is.na(tr$mean))) return(.as_dt(empty))
   tr <- tr[!duplicated(tr[c("variable", "imputation", "iteration")], fromLast = TRUE), ]
-  from <- from %||% (max(tr$iteration) %/% 2 + 1)
+  n <- max(tr$iteration)
+  from <- from %||% if (n <= 2) 1 else max(2, min(n %/% 2 + 1, n - 7))
   tr <- tr[tr$iteration >= from & !is.na(tr$mean), ]
   rows <- lapply(unique(tr$variable), function(v) {
     d <- tr[tr$variable == v, ]
@@ -62,6 +69,6 @@ rhat <- function(x, from = NULL) {
 
 .halves <- function(th) {
   h <- nrow(th) %/% 2
-  if (h < 2) return(NULL)
+  if (h < 4) return(NULL)
   cbind(th[seq_len(h), , drop = FALSE], th[nrow(th) - h + seq_len(h), , drop = FALSE])
 }
