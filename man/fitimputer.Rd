@@ -70,6 +70,13 @@ proper draw, as for \code{"norm"} and \code{"pmm"}.
 model), draws the coefficients of each in the same way and samples
 classes from the normalized class probabilities. Ordered factors are
 imputed as unordered.
+\item Both augment the data with weighted pseudo-observations, as
+\code{mice} (White, Daniel and Royston, 2010; van Buuren, 2018, sec. 3.6.2):
+each class at \eqn{\bar x_j \pm s_j/2} of each numeric predictor and at
+each level of each factor, the other predictors at their mean or mode,
+with total weight \eqn{p + 1}. Under (quasi-)separation, e.g. a class
+absent from one level of a predictor, the coefficients stay finite and
+the draw no longer imputes that class at random probabilities.
 \item \code{"cart"} grows one \code{rpart} tree (\code{minbucket = 5}, \code{cp = 1e-4}) and,
 for a numeric target, draws one observed value among the rows in the
 terminal node of the incomplete row; for a categorical target it draws a

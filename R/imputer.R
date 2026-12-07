@@ -146,6 +146,13 @@ imputer.mimar_imputer <- function(method, ...) {
 #'     model), draws the coefficients of each in the same way and samples
 #'     classes from the normalized class probabilities. Ordered factors are
 #'     imputed as unordered.
+#'   \item Both augment the data with weighted pseudo-observations, as
+#'     `mice` (White, Daniel and Royston, 2010; van Buuren, 2018, sec. 3.6.2):
+#'     each class at \eqn{\bar x_j \pm s_j/2} of each numeric predictor and at
+#'     each level of each factor, the other predictors at their mean or mode,
+#'     with total weight \eqn{p + 1}. Under (quasi-)separation, e.g. a class
+#'     absent from one level of a predictor, the coefficients stay finite and
+#'     the draw no longer imputes that class at random probabilities.
 #'   \item `"cart"` grows one `rpart` tree (`minbucket = 5`, `cp = 1e-4`) and,
 #'     for a numeric target, draws one observed value among the rows in the
 #'     terminal node of the incomplete row; for a categorical target it draws a
@@ -499,8 +506,10 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   y_fac <- factor(y)
   if (nlevels(y_fac) < 2) return(.fit_constant_imputer(object, .mode_value(target), target))
   if (nlevels(y_fac) != 2) .mimar_stop("Imputer 'logreg' requires binary target variable '", variable, "'.")
-  dat <- data.frame(.mimar_y = y_fac, .fit_predictors(x), check.names = FALSE)
-  fitted <- try(suppressWarnings(stats::glm(.mimar_y ~ ., data = dat, family = stats::binomial())), silent = TRUE)
+  dat <- .augment(y_fac, .fit_predictors(x))
+  w <- attr(dat, "w")
+  fitted <- try(suppressWarnings(stats::glm(.mimar_y ~ ., data = dat, family = stats::binomial(), weights = w)),
+                silent = TRUE)
   if (inherits(fitted, "try-error")) return(.fallback(object, target, variable, fitted))
   structure(list(imputer = object, fit = fitted, fit_draw = .draw_glm(fitted), levels = levels(y_fac), y = y,
                  target = target, task = "binary"),
@@ -511,17 +520,44 @@ predict.mimar_imputer_fit <- function(object, newdata, ...) {
   y_fac <- factor(y)
   if (nlevels(y_fac) < 2) return(.fit_constant_imputer(object, .mode_value(target), target))
   if (nlevels(factor(target)) < 3) .mimar_stop("Imputer 'polyreg' requires a multiclass target variable '", variable, "'.")
-  dat <- data.frame(.mimar_y = y_fac, .fit_predictors(x), check.names = FALSE)
+  dat <- .augment(y_fac, .fit_predictors(x)); w <- attr(dat, "w")
   fits <- lapply(levels(y_fac), function(lvl) {
     dat_lvl <- dat
-    dat_lvl$.mimar_y <- as.integer(y_fac == lvl)
-    try(suppressWarnings(stats::glm(.mimar_y ~ ., data = dat_lvl, family = stats::binomial())), silent = TRUE)
+    dat_lvl$.mimar_y <- as.integer(dat$.mimar_y == lvl)
+    try(suppressWarnings(stats::glm(.mimar_y ~ ., data = dat_lvl, family = stats::binomial(), weights = w)),
+        silent = TRUE)
   })
   bad <- Find(function(f) inherits(f, "try-error"), fits)
   if (!is.null(bad)) return(.fallback(object, target, variable, bad))
   structure(list(imputer = object, fits = fits, fits_draw = lapply(fits, .draw_glm), levels = levels(y_fac),
                  y = y, target = target, task = "multiclass"),
             class = c("mimar_imputer_fit", "list"))
+}
+
+# Pseudo-observations against (quasi-)separation, as mice's augment() (White, Daniel and
+# Royston 2010; van Buuren 2018, sec 3.6.2): every class gets rows at mean -/+ sd/2 of each
+# numeric predictor (within its range) and at each level of each factor, the other predictors
+# at their mean or mode, with total weight p + 1 (p = model columns). Without them a class
+# absent from a cell has SEs in the hundreds and the parameter draw imputes it at random.
+.augment <- function(y, x) {
+  dat <- data.frame(.mimar_y = y, x, check.names = FALSE)
+  if (!ncol(x)) return(structure(dat, w = rep(1, nrow(dat))))
+  x <- droplevels(x)
+  ctr <- lapply(x, function(v) if (is.factor(v)) v[match(as.character(.mode_value(v)), v)] else mean(v))
+  vals <- lapply(x, function(v) {
+    if (is.factor(v)) return(v[match(levels(v), v)])
+    pmin(pmax(mean(v) + c(-0.5, 0.5) * stats::sd(v), min(v)), max(v))
+  })
+  pseudo <- do.call(rbind, lapply(names(x), function(j) {
+    d <- as.data.frame(lapply(ctr, rep, length(vals[[j]])), check.names = FALSE)
+    d[[j]] <- vals[[j]]
+    d
+  }))
+  p <- sum(vapply(x, function(v) if (is.factor(v)) nlevels(v) - 1 else 1, numeric(1)))
+  k <- nlevels(y)
+  aug <- data.frame(.mimar_y = factor(rep(levels(y), each = nrow(pseudo)), levels(y)),
+                    pseudo[rep(seq_len(nrow(pseudo)), k), , drop = FALSE], check.names = FALSE)
+  structure(rbind(dat, aug), w = rep(c(1, (p + 1) / nrow(aug)), c(nrow(dat), nrow(aug))))
 }
 
 # Coefficients drawn from their approximate posterior N(beta_hat, V), as in
