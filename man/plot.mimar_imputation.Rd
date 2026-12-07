@@ -77,6 +77,10 @@ other; a gap where missingness is likely points to a misspecified
 imputation model. Marginal differences between observed and imputed values
 (as in \code{"density"}) are expected under MAR and are removed by conditioning.
 The check is only as good as the propensity model and cannot detect MNAR.
+With \code{where} in \code{\link[=impute]{impute()}}, the imputed cells are those in \code{where}
+(overimputed observed cells included) and the propensity is that of being
+in \code{where}. Points are drawn light and the curves darker, so that the
+imputed curve stays visible over many imputed points.
 
 \code{type = "trace"} labels each panel with the Gelman-Rubin R-hat and split
 R-hat of the plotted statistic when the imputation stores them in

@@ -122,6 +122,10 @@ plot.mimar_amputation <- function(x, labels = NULL, palette = NULL, ...) {
 #' imputation model. Marginal differences between observed and imputed values
 #' (as in `"density"`) are expected under MAR and are removed by conditioning.
 #' The check is only as good as the propensity model and cannot detect MNAR.
+#' With `where` in [impute()], the imputed cells are those in `where`
+#' (overimputed observed cells included) and the propensity is that of being
+#' in `where`. Points are drawn light and the curves darker, so that the
+#' imputed curve stays visible over many imputed points.
 #'
 #' `type = "trace"` labels each panel with the Gelman-Rubin R-hat and split
 #' R-hat of the plotted statistic when the imputation stores them in
@@ -186,8 +190,11 @@ plot.mimar_imputation <- function(x, type = c("imputed", "missing", "density", "
 
 .plot_propensity_ggplot <- function(x, variable = NULL, palette = NULL, labels = NULL) {
   orig <- as.data.frame(x$data_original)
+  # imputed cells: `where` when given (overimputed observed cells included), else the NA cells
+  imp <- if (is.null(x$where)) is.na(orig) else as.matrix(x$where)
+  colnames(imp) <- names(orig)
   num <- vapply(orig, function(v) is.numeric(v) || inherits(v, "Date"), logical(1))
-  vars <- names(orig)[num & colSums(is.na(orig)) > 0]
+  vars <- names(orig)[num & colSums(imp) > 0]
   if (!is.null(variable)) vars <- intersect(vars, variable)
   if (!length(vars)) return(.empty_ggplot("Propensity diagnostics require numeric imputed variables"))
   comp <- lapply(x$imputations, function(d) {
@@ -196,7 +203,7 @@ plot.mimar_imputation <- function(x, type = c("imputed", "missing", "density", "
     d
   })
   d <- do.call(rbind, lapply(vars, function(v) {
-    r <- is.na(orig[[v]])
+    r <- imp[, v]
     e <- rowMeans(vapply(comp, function(dk) {
       dk <- dk[setdiff(names(dk), v)]
       dk$.r <- r
@@ -216,14 +223,18 @@ plot.mimar_imputation <- function(x, type = c("imputed", "missing", "density", "
   d$variable <- factor(.lab(d$variable, labels), levels = .lab(vars, labels))
   if (!is.null(sm)) sm$variable <- factor(.lab(sm$variable, labels), levels = levels(d$variable))
   pal <- .pal(palette, .mimar_status_palette())
-  p <- ggplot2::ggplot(d, .gg_aes(x = "propensity", y = "value", colour = "status")) +
-    ggplot2::geom_point(alpha = 0.45, size = 1.2) +
+  # points filled light, curves darker on a white halo, so a curve stays visible over many points
+  dark <- stats::setNames(grDevices::rgb(t(grDevices::col2rgb(pal)) * 0.55, maxColorValue = 255), names(pal))
+  p <- ggplot2::ggplot(d, .gg_aes(x = "propensity", y = "value")) +
+    ggplot2::geom_point(.gg_aes(fill = "status"), shape = 21, stroke = 0, alpha = 0.3, size = 1.4) +
     ggplot2::facet_wrap(stats::as.formula("~ variable"), scales = "free") +
-    ggplot2::scale_colour_manual(values = pal, breaks = c("observed", "imputed")) +
-    ggplot2::labs(x = "Propensity of missing", y = "Value", colour = NULL) +
+    ggplot2::scale_fill_manual(values = pal, breaks = c("observed", "imputed")) +
+    ggplot2::scale_colour_manual(values = dark, breaks = c("observed", "imputed")) +
+    ggplot2::labs(x = "Propensity of missing", y = "Value", colour = NULL, fill = NULL) +
     ggplot2::theme_minimal(base_size = 12) + ggplot2::theme(legend.position = "bottom")
   if (is.null(sm)) return(p)
-  p + ggplot2::geom_line(data = sm, linewidth = 1)
+  p + ggplot2::geom_line(.gg_aes(group = "status"), data = sm, colour = "white", linewidth = 2.4) +
+    ggplot2::geom_line(.gg_aes(colour = "status"), data = sm, linewidth = 1.1)
 }
 
 #' Plot recovery errors of an evaluated imputation

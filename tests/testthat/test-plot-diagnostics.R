@@ -13,7 +13,18 @@ test_that("propensity plot uses the response propensity averaged over imputation
   expect_equal(oz$propensity[oz$status == "imputed"], unname(rep(e[r], 2)))
   expect_equal(oz$value[oz$status == "imputed"], c(complete(imp, 1)$Ozone[r], complete(imp, 2)$Ozone[r]))
   expect_equal(levels(plot(imp, type = "propensity", variable = "Solar.R")$data$variable), "Solar.R")
-  expect_length(ggplot2::ggplot_build(p)$data, 2)
+  b <- ggplot2::ggplot_build(p)$data
+  expect_length(b, 3)
+  # the imputed curve is not drawn in the colour of the imputed points
+  expect_false(any(unique(b[[3]]$colour) %in% unique(b[[1]]$fill)))
+})
+
+test_that("propensity plot honours `where`", {
+  w <- is.na(airquality[1:4]); w[1:10, "Ozone"] <- TRUE
+  imp <- impute(airquality[1:4], m = 2, maxit = 2, where = w, seed = 1, progress = FALSE)
+  d <- plot(imp, type = "propensity", variable = "Ozone")$data
+  expect_equal(sum(d$status == "imputed"), 2 * sum(w[, "Ozone"]))
+  expect_equal(d$value[d$status == "imputed"], c(complete(imp, 1)$Ozone[w[, "Ozone"]], complete(imp, 2)$Ozone[w[, "Ozone"]]))
 })
 
 test_that("propensity plot shows the misfit of an imputation that ignores the predictors", {
