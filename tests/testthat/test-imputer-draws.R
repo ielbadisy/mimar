@@ -50,3 +50,36 @@ test_that("cart draws classes for categorical targets", {
   expect_false(anyNA(out))
   expect_true(all(as.character(out) %in% c("hi", "lo")))
 })
+
+test_that("learner PMM matches against all observed rows scored by the bootstrap fit", {
+  obs <- which(!mis)
+  f <- mimar:::.fit_step(imputer("ranger", num.threads = 1), "ranger", d, d$y, obs,
+                         c("a", "b", "f"), d$y, "y", 5)
+  expect_equal(f$match$y, d$y[obs])
+  expect_equal(f$match$yhat, as.numeric(mimar:::.predict_raw(f, d[obs, c("a", "b", "f")])))
+})
+
+test_that("learner PMM is not attenuated under strong MAR (book ch 11 design)", {
+  set.seed(11)
+  n <- 3000
+  x2 <- rnorm(n); x1 <- 0.5 * x2 + sqrt(0.75) * rnorm(n)
+  y <- 0.5 * x1 + 0.5 * x2 + 0.5 * x1 * x2 + rnorm(n)
+  x1[runif(n) < plogis(-1 + y)] <- NA
+  imp <- impute(data.frame(y, x1, x2), m = 5, imputer = "ranger", maxit = 1, seed = 1,
+                num.trees = 50, num.threads = 1)
+  est <- poollm(with(imp, lm(y ~ x1 * x2)))$coefficients$Estimate[c(2, 4)]
+  # out-of-bag donors gave about -0.16 for both coefficients (true 0.5)
+  expect_true(all(abs(est - 0.5) < 0.07))
+})
+
+test_that("rpart and boosters use imputation-oriented defaults", {
+  o <- !mis
+  f <- fitimputer("rpart", x = d[o, c("a", "b")], y = d$y[o])
+  expect_equal(f$fit$control$cp, 1e-4)
+  expect_equal(f$fit$control$minbucket, 5)
+  g <- fitimputer("xgboost", x = d[o, c("a", "b")], y = d$y[o], nthread = 1)
+  expect_equal(as.numeric(xgboost::xgb.config(g$fit)$learner$gradient_booster$tree_train_param$max_depth), 2)
+  h <- fitimputer("xgboost", x = d[o, c("a", "b")], y = d$y[o], params = list(max_depth = 4), nthread = 1)
+  expect_null(h$value)
+  expect_equal(as.numeric(xgboost::xgb.config(h$fit)$learner$gradient_booster$tree_train_param$max_depth), 4)
+})
