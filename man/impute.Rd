@@ -66,7 +66,8 @@ named character vector or list mapping variables to imputer names or
 \code{""} leaves a variable unimputed. Incomplete variables not named get the
 default (\code{"pmm"} for numeric, \code{"logreg"} for binary, \code{"polyreg"} for other
 categorical variables). Any name returned by \code{imputerregistry()} can be
-used. In a per-variable specification, hyperparameters in \code{...} reach the
+used, including user-defined imputers added with \code{\link[=registerimputer]{registerimputer()}}.
+In a per-variable specification, hyperparameters in \code{...} reach the
 learner-backed imputers only; give \code{imputer(name, ...)} objects in a list
 for per-variable hyperparameters.}
 

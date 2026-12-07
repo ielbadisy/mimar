@@ -104,8 +104,9 @@
 }
 
 .tunable <- function(method) {
-  method %in% c("rf", "ranger", "cart", "rpart", "nbayes", "svm", "bart", "glmnet", "fastgbm",
-                "xgboost", "famd", "superlearner", "sl", "densemlp")
+  exists(method, envir = .custom_imputers, inherits = FALSE) ||
+    method %in% c("rf", "ranger", "cart", "rpart", "nbayes", "svm", "bart", "glmnet", "fastgbm",
+                  "xgboost", "famd", "superlearner", "sl", "densemlp")
 }
 
 .predictor_set <- function(predictors, nm, vars) {
@@ -321,7 +322,7 @@
 .CONSTANT <- c("mean", "median", "mode", "naive")
 
 .step_fit <- function(spec, method, xc, y, obs, predictors, nm, donors) {
-  if (method %in% .CONSTANT) {
+  if (method %in% .CONSTANT || isFALSE(spec$bootstrap)) {
     return(fitimputer(.clone_imputer_spec(spec, method), xc[obs, predictors, drop = FALSE], y[obs],
                       target = y, variable = nm, donors = donors))
   }
