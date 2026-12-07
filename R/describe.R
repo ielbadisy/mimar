@@ -60,11 +60,12 @@ describe.mimar_imputation <- function(x, coding = c("missing", "observed"), ...)
     diag(pm) <- 0L
   }
   spec <- x$imputer_spec
-  settings <- c(list(m = x$m, maxit = x$maxit, imputer = x$imputer, seed = x$seed, donors = x$donors,
-                     ncore = x$ncore, stochastic = x$stochastic),
+  settings <- c(list(m = x$m, maxit = x$maxit, imputer = x$imputer, init = x$init, seed = x$seed,
+                     donors = x$donors, ncore = x$ncore, stochastic = x$stochastic),
                 if (is.list(spec)) spec$args)
   out <- list(call = match.call(), m = x$m, maxit = x$maxit, imputer = x$imputer,
-              methods = methods, predictors = pm, settings = settings[!vapply(settings, is.null, logical(1))],
+              methods = methods, predictors = pm, visit = x$visit, passive = x$passive,
+              n_where = if (is.matrix(x$where)) sum(x$where & !is.na(as.matrix(orig))) else 0L, settings = settings[!vapply(settings, is.null, logical(1))],
               missing = describe.data.frame(orig, coding = coding), diagnostics = x$diagnostics)
   class(out) <- c("mimar_imputation_description", "list")
   out
@@ -88,6 +89,10 @@ print.mimar_imputation_description <- function(x, ...) {
     if (length(p) == ncol(pm) - 1) "all others" else paste(p, collapse = ", ")
   }, character(1))
   print(d, row.names = FALSE)
+  if (length(x$visit)) cat("\nVisit sequence:", paste(x$visit, collapse = " -> "), "\n")
+  if (length(x$passive)) cat("Passive:", paste(names(x$passive), vapply(x$passive, function(f)
+    paste(deparse(f), collapse = ""), character(1)), sep = " = ", collapse = "; "), "\n")
+  if (x$n_where > 0) cat("Overimputed observed cells (where):", x$n_where, "\n")
   invisible(x)
 }
 

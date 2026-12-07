@@ -636,3 +636,13 @@ test_that("formula diagnostics parse and generate ggplots", {
   expect_error(plot(i, type = "xy", formula = a ~ b + c), "one y variable, one x variable")
   expect_error(plot(i, type = "proportion", formula = c), "variable ~ strata")
 })
+
+test_that("describe() on an imputation reports visit, passive and where", {
+  d <- mice::nhanes2
+  w <- is.na(d); w[1:3, "chl"] <- TRUE
+  x <- suppressWarnings(impute(d, m = 2, maxit = 2, seed = 1, visit = c("chl", "bmi", "hyp"), where = w))
+  ds <- describe(x)
+  expect_identical(ds$visit, x$visit)
+  expect_equal(ds$n_where, sum(!is.na(d$chl[1:3])))
+  expect_output(print(ds), "Visit sequence: chl -> bmi -> hyp")
+})
