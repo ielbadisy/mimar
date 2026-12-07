@@ -22,6 +22,17 @@
 #' parameters (as `"norm"` does). Hyperparameters given to `imputer(name, ...)`
 #' or through `...` of `impute()` are passed to `fit()`.
 #'
+#' With `bootstrap = TRUE`, `fit()` sees only the bootstrap rows. A learner
+#' that imputes by predictive mean matching should, like the built-in
+#' learners, score all observed rows with the bootstrap fit and use them as
+#' donors (type-2 matching): out-of-bag donors bias the imputations towards
+#' the observed mean under MAR. For this, give `fit()` an argument
+#' `observed`: `impute()` then passes `observed = list(x, y)`, the predictors
+#' and target of all observed rows, while `x` and `y` hold the bootstrap
+#' sample. Outside `impute()` (e.g. in [fitimputer()]) `observed` is not
+#' supplied, so give it the default `NULL`. Alternatively, set
+#' `bootstrap = FALSE` and resample inside `fit()`.
+#'
 #' @param name Name of the imputer; cannot be a built-in name.
 #' @param fit Function `(x, y, ...)` returning a model. `NULL` removes the
 #'   registered imputer `name`.
@@ -46,6 +57,21 @@
 #' imp <- impute(airquality, m = 2, imputer = c(Ozone = "lmnoise"), seed = 1, progress = FALSE)
 #' imp$variable_methods
 #' registerimputer("lmnoise", fit = NULL)
+#'
+#' # learner PMM with type-2 matching: all observed rows are donors
+#' registerimputer("lmpmm",
+#'   fit = function(x, y, observed = NULL, ...) {
+#'     f <- lm(y ~ ., data.frame(y = y, x))
+#'     o <- if (is.null(observed)) list(x = x, y = y) else observed
+#'     list(f = f, yhat = predict(f, o$x), y = o$y)
+#'   },
+#'   predict = function(model, newdata) {
+#'     p <- predict(model$f, newdata)
+#'     vapply(p, function(v) model$y[sample(order(abs(model$yhat - v))[1:5], 1)], numeric(1))
+#'   },
+#'   types = "numeric")
+#' imp <- impute(airquality, m = 2, imputer = c(Ozone = "lmpmm"), seed = 1, progress = FALSE)
+#' registerimputer("lmpmm", fit = NULL)
 #' @export
 registerimputer <- function(name, fit, predict = NULL, types = c("numeric", "binary", "multiclass"),
                             stochastic = TRUE, bootstrap = TRUE, description = "User-defined imputer") {
