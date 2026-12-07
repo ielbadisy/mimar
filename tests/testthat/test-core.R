@@ -254,7 +254,8 @@ test_that("all registered imputers run on numeric, categorical, and mixed data f
     if (identical(method, "bart")) args <- c(args, list(ntree = 5, ndpost = 5, nskip = 5))
     if (identical(method, "xgboost")) args <- c(args, list(nrounds = 5))
     if (identical(method, "fastgbm")) args <- c(args, list(ntrees = 10))
-    do.call(impute, args)
+    # tiny data: some learners fall back to a constant (or hotdeck to all rows), with a warning
+    suppressWarnings(do.call(impute, args))
   }
 
   available <- imputerregistry()

@@ -15,3 +15,14 @@ metadata describing target-type support and backend packages. Native
 \code{mimar} methods display \code{package = "internal"}. The result is returned as a
 basetable.
 }
+\details{
+\code{stochastic} is \code{TRUE} when the imputations of an imputer are random draws
+that differ between imputations; it is \code{FALSE} for the constant imputers
+(\code{"mean"}, \code{"median"}, \code{"mode"}, \code{"naive"}), which impute the same value in
+every imputation. The description names where the parameter uncertainty
+comes from inside \code{\link[=impute]{impute()}}: a posterior draw (\code{"norm"}, \code{"pmm"},
+\code{"spmm"}, \code{"logreg"}, \code{"polyreg"}, \code{"bart"}) or a bootstrap of the observed
+rows (all other learners). \code{"missknn"} hands the whole table to
+\code{missknn::missknn()} once (with \code{parallel_cores = 1} unless given): \code{maxit}
+is ignored and \code{\link[=predict.mimar_imputation]{predict.mimar_imputation()}} cannot impute new rows from it.
+}
