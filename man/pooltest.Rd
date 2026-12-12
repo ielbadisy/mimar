@@ -73,9 +73,7 @@ relative increase in variance due to nonresponse (\code{riv}) is reported
 untruncated; a negative value, possible for D2 and D3 with small \code{m},
 signals that more imputations are needed. Results match
 \code{mitml::testModels()}. For \code{glm} fits, D3 evaluates each likelihood
-exactly at the pooled coefficients; \code{mice::D3()} instead refits an
-intercept with the pooled linear predictor as offset, so the two can differ
-slightly.
+exactly at the pooled coefficients, as \code{mice::D3()} does from mice 3.20.0.
 }
 \examples{
 d <- mtcars

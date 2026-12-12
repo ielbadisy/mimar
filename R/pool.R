@@ -80,8 +80,9 @@
     if (!is.finite(b)) b <- 0
     total <- ubar + (1 + 1 / m) * b
     se <- sqrt(total)
-    r <- if (isTRUE(all.equal(ubar, 0))) Inf else ((1 + 1 / m) * b) / ubar
-    df <- if (is.finite(r) && r > 0) (m - 1) * (1 + 1 / r)^2 else Inf
+    # exact comparison: a tolerance would treat small-scale variances as zero
+    r <- if (b == 0) 0 else if (ubar == 0) Inf else ((1 + 1 / m) * b) / ubar
+    df <- if (r > 0) (m - 1) * (1 + 1 / r)^2 else Inf
     if (!is.null(dfcom) && is.finite(dfcom)) df <- .barnard_rubin_df(dfcom, b, total, m)
     alpha <- 1 - conf.level
     crit <- stats::qt(1 - alpha / 2, df = df)

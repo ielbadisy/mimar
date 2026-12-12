@@ -382,6 +382,11 @@ plot.mimar_evaluation <- function(x, metric = c("nrmse", "rmse"), compare = NULL
         ggplot2::theme_minimal(base_size = 12) + ggplot2::theme(legend.position = "bottom")
     )
   }
+  # categorical values would turn the shared axis into text: numeric variables only, if there are any
+  if (any(d$value_type == "numeric")) {
+    d <- d[d$value_type == "numeric", , drop = FALSE]
+    d$value <- as.numeric(d$value)
+  }
   d$imputation <- factor(d$imputation)
   ggplot2::ggplot(d, .gg_aes(x = "imputation", y = "value", colour = "status")) +
     ggplot2::geom_jitter(width = 0.18, height = 0, alpha = 0.55, na.rm = TRUE) +
@@ -429,6 +434,7 @@ plot.mimar_evaluation <- function(x, metric = c("nrmse", "rmse"), compare = NULL
   d <- .observed_imputed_plot_data(x, variable = variable)
   d <- d[d$value_type == "numeric", , drop = FALSE]
   if (!nrow(d)) return(.empty_ggplot("Boxplot diagnostics require numeric imputed variables"))
+  d$value <- as.numeric(d$value)
   d$variable <- .lab(d$variable, labels)
   d$imputation <- factor(d$imputation, levels = sort(unique(d$imputation)))
   ggplot2::ggplot(d, .gg_aes(x = "imputation", y = "value", colour = "status")) +
@@ -456,7 +462,9 @@ plot.mimar_evaluation <- function(x, metric = c("nrmse", "rmse"), compare = NULL
                                   group = "imputation")) +
     ggplot2::geom_line(linewidth = 0.55, alpha = 0.85) +
     ggplot2::geom_point(size = 1.2, alpha = 0.75) +
-    ggplot2::facet_wrap(stats::as.formula("~ variable"), scales = "free_y") +
+    # R-hat titles are wrapped, else narrow panels cut them
+    ggplot2::facet_wrap(stats::as.formula("~ variable"), scales = "free_y",
+                        labeller = ggplot2::label_wrap_gen(24)) +
     ggplot2::scale_colour_manual(values = pal[lev]) +
     ggplot2::scale_x_continuous(breaks = function(l) unique(round(pretty(l)))) +
     ggplot2::labs(x = "Iteration", colour = "Imputation",
