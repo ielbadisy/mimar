@@ -1,3 +1,13 @@
+# mimar 1.6.2
+
+* `pool()` and the model poolers: an average within-imputation variance below about 1.5e-8 was treated as zero,
+  so coefficients on a small scale got `fmi = 1` and an infinite relative increase in variance. Without `dfcom`
+  the degrees of freedom were also infinite and the intervals too narrow. Results no longer depend on the scale.
+* `pool()`: with zero within-imputation variance the degrees of freedom are `m - 1` instead of `Inf`.
+* `plot(type = "strip")` and `plot(type = "boxplot")` keep a numeric axis when categorical variables were also
+  imputed. `"strip"` then shows the numeric variables, and a categorical one when it is the only one asked for.
+* `plot(type = "trace")` wraps the panel titles with R-hat instead of cutting them.
+
 # mimar 1.6.1
 
 * `logreg`/`polyreg`: the data are augmented with weighted pseudo-observations, as mice (White, Daniel and

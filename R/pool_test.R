@@ -154,9 +154,7 @@
 #' untruncated; a negative value, possible for D2 and D3 with small `m`,
 #' signals that more imputations are needed. Results match
 #' `mitml::testModels()`. For `glm` fits, D3 evaluates each likelihood
-#' exactly at the pooled coefficients; `mice::D3()` instead refits an
-#' intercept with the pooled linear predictor as offset, so the two can differ
-#' slightly.
+#' exactly at the pooled coefficients, as `mice::D3()` does from mice 3.20.0.
 #'
 #' @param fits A list of fitted models, one per completed data set.
 #' @param fits0 Optional list of nested (null) models fitted on the same
