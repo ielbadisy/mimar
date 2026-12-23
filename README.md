@@ -1,5 +1,5 @@
 
-# mimar
+# mimar <img src="man/figures/logo.png" align="right" height="139" alt="mimar hex logo: a stem of ivy" />
 
 [![CRAN
 status](https://www.r-pkg.org/badges/version/mimar)](https://CRAN.R-project.org/package=mimar)
