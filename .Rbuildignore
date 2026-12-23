@@ -7,7 +7,7 @@
 ^.*\.Rcheck$
 ^.*\.tar\.gz$
 ^.*\.csv$
-^.*\.png$
+^(?!man/figures/logo\.png$).*\.png$
 ^cran-comments\.md$
 ^README\.Rmd$
 ^\.git$
